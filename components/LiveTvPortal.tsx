@@ -557,8 +557,10 @@ export default function LiveTvPortal({ portalType = "biostartvworld" }: LiveTvPo
         })
       );
       const isCorsDomain = /tapmad|fancode|roar|tsports|akashgo|gpcdn|bingeakashgo|akashim|bioscopelive|bioscope|toffeelive\.com|getaj\.net|jagobd/i.test(directLower);
+      const isStrictProxyDomain = /tapmad|fancode|roar|tsports|akashgo|bingeakashgo|akashim|bioscopelive|bioscope|toffeelive\.com|getaj\.net|jagobd/i.test(directLower);
       const prefersProxy = isMixedHttp || hasForbiddenHeader || isCorsDomain;
       const shouldProxy = proxyOverride !== null ? proxyOverride : prefersProxy;
+      const canTryDirectFallback = !isMixedHttp && !hasForbiddenHeader && !isStrictProxyDomain;
 
       const targetUrl = shouldProxy ? buildProxiedUrl(channel.id, directRealUrl, effectiveHeaders, effectiveUA) : directRealUrl;
       const rawLower = rawStreamUrl.toLowerCase();
@@ -602,7 +604,8 @@ export default function LiveTvPortal({ portalType = "biostartvworld" }: LiveTvPo
           loadTimeoutRef.current = null;
         }
         failed = true;
-        if (!triedAlternate && !isMixedHttp) {
+        const allowAlternate = !triedAlternate && (shouldProxy ? canTryDirectFallback : true);
+        if (allowAlternate) {
           handlePlayChannel(channel, trackIndex, !shouldProxy, true);
           return;
         }
@@ -1425,6 +1428,7 @@ export default function LiveTvPortal({ portalType = "biostartvworld" }: LiveTvPo
         norm = norm.replace(/\[paid\]/gi, "");
         norm = norm.replace(/\bgazi\s*tv\b/gi, "gtv");
         norm = norm.replace(/\bt\s*sports\b/gi, "tsports");
+        norm = norm.replace(/\bsony\s*ten\s*sports\s*(\d+)\b/gi, "sony sports ten $1");
         norm = norm.replace(/\bsony\s*ten\s*(\d+)\b/gi, "sony sports ten $1");
         norm = norm.replace(/\bsony\s*sports\s*ten\s*(\d+)\b/gi, "sony sports ten $1");
         norm = norm.replace(/\bstar\s*sports\s*(\d+)\b/gi, "star sports $1");

@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+
+  <title>AKASH GO</title>
+  <meta name="description" content="AKASH GO streams live TV channels online for free in HD on mobile and PC. Watch sports, news, and entertainment channels with a fast, ad-free player.">
+  <meta name="keywords" content="AKASH GO, Akash Live TV, Akash DTH, live tv, free live tv, watch tv online, hd live streaming, sports live, iptv">
+  <meta name="author" content="MD. Shinha Sarder">
+  <meta name="theme-color" content="#d7dade">
+  <link rel="canonical" href="https://biostartvworld.pages.dev/akashgo">
+  <link rel="icon" type="image/png" href="/akashgo/icon.png">
+  <link rel="apple-touch-icon" href="/akashgo/icon.png">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AKASH GO">
+  <meta property="og:title" content="AKASH GO — Watch Live TV Channels Online Free in HD">
+  <meta property="og:description" content="Stream live TV channels online for free in HD on mobile and PC with AKASH GO.">
+  <meta property="og:url" content="https://biostartvworld.pages.dev/akashgo">
+  <meta property="og:image" content="https://biostartvworld.pages.dev/akashgo/icon.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="AKASH GO — Watch Live TV Channels Online Free in HD">
+  <meta name="twitter:description" content="Stream live TV channels online for free in HD on mobile and PC with AKASH GO.">
+  <meta name="twitter:image" content="https://biostartvworld.pages.dev/akashgo/icon.png">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "AKASH GO",
+    "url": "https://biostartvworld.pages.dev/akashgo",
+    "description": "Watch live TV channels online for free in HD on mobile and PC.",
+    "potentialAction": {
+      "@type": "SearchAction",
+      "target": "https://biostartvworld.pages.dev/akashgo?id={search_term_string}",
+      "query-input": "required name=search_term_string"
+    }
+  }
+  </script>
+  <link rel="preconnect" href="https://jwpsrv.com" crossorigin>
+  <link rel="preconnect" href="https://ssl.p.jwpcdn.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="/style.css?v=20261129_jw9">
+  <script src="https://jwpsrv.com/library/XpMfzFwiEeOfZhIxOQfUww.js"></script>
+</head>
+
+<body>
+  <header>
+    <div class="header-left">
+      <button type="button" class="headerBtn" id="backBtn" aria-label="Back to Channels" title="Back to Channels">
+        <svg viewBox="0 0 24 24" width="16" height="16">
+          <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
+        </svg>
+      </button>
+    </div>
+
+    <div class="header-center">
+      <div class="title no-title-text">
+        <img src="/akashgo/logo.png" alt="AKASH GO Logo" style="height: 24px; width: auto;">
+      </div>
+    </div>
+
+    <div class="header-right">
+      <button type="button" class="headerBtn" id="searchBtn" aria-label="Search Channels" title="Search Channels">
+        <svg viewBox="0 0 24 24" width="16" height="16">
+          <path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" />
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="searchBox">
+    <input id="searchInput" type="search" placeholder="Search for a channel...">
+  </div>
+
+  <main id="main">
+    <div id="left">
+      <div id="videoWrap">
+        <div id="video"></div>
+      </div>
+
+      <div id="currentInfo">
+        <img id="currentLogo" src="/akashgo/icon.png" alt="AKASH GO Logo">
+        <div class="current-details">
+          <div class="current-name-container">
+            <span id="currentName">Channel Name</span>
+          </div>
+          <div class="current-meta">
+            <span class="current-badge">
+              <span class="pulse-dot"></span>
+              LIVE
+            </span>
+          </div>
+        </div>
+        <div class="current-controls">
+          <button type="button" id="currentShareBtn" class="current-share-btn" title="Copy Channel Link" aria-label="Copy Channel Link">
+            <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="18" cy="5" r="3"></circle>
+              <circle cx="6" cy="12" r="3"></circle>
+              <circle cx="18" cy="19" r="3"></circle>
+              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="right">
+      <div id="category"></div>
+      <div id="list"></div>
+    </div>
+  </main>
+
+  <a href="https://t.me/biostartvworld24" target="_blank" rel="noopener noreferrer" id="telegramBtn" title="Telegram Chat" aria-label="Telegram">
+    <svg viewBox="0 0 24 24" width="22" height="22" fill="#fff">
+      <path d="M9.04 15.84 8.7 19.6c.49 0 .7-.21.96-.46l2.3-2.2 4.77 3.49c.87.48 1.49.23 1.7-.8l3.08-14.44h0c.26-1.22-.44-1.7-1.28-1.39L1.62 9.2c-1.18.46-1.16 1.12-.2 1.42l4.7 1.47L17.4 5.9c.55-.36 1.06-.16.64.2" />
+    </svg>
+  </a>
+
+  <footer id="footer">
+    <div class="footer-content">
+      <div class="footer-links">
+        <a href="https://www.counters-free.net/" target="_blank" rel="noopener noreferrer">www.Counters-free.net</a>
+        <script type="text/javascript" src="https://www.freevisitorcounters.com/auth.php?id=5579beebcc76e3d83cdc55b980b3b9a381543621"></script>
+        <span class="footer-dev">Developer: MD. Shinha Sarder</span>
+        <span class="footer-copy">© AKASH GO. All Rights Reserved 2026</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/script.js?v=20261129_jw9"></script>
+</body>
+</html>

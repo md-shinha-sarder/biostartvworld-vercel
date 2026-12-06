@@ -241,6 +241,9 @@ async function handleProxyRequest(
     upstreamHeaders["User-Agent"] = decrypted.userAgent || "okhttp/4.11.0";
     upstreamHeaders["Referer"] = "https://toffeelive.com/";
     upstreamHeaders["Origin"] = "https://toffeelive.com";
+  } else if (lowerReal.includes("aynaott") || lowerReal.includes("aynascope")) {
+    upstreamHeaders["Referer"] = "https://web.aynaott.com/";
+    upstreamHeaders["Origin"] = "https://web.aynaott.com";
   }
 
   for (const [k, v] of Object.entries(customHeaders)) {
@@ -362,7 +365,7 @@ async function handleProxyRequest(
       }
       const baseUrl = finalUrl.substring(0, finalUrl.lastIndexOf("/") + 1);
       const finalOrigin = new URL(finalUrl).origin;
-      const proxyBase = `${request.nextUrl.origin}/api/key/`;
+      const proxyBase = "/api/key/";
       const metaSuffix =
         decrypted.userAgent || Object.keys(customHeaders).length > 0
           ? `|||${decrypted.userAgent || ""}|||${JSON.stringify(customHeaders || {})}`
@@ -418,7 +421,7 @@ async function handleProxyRequest(
       const mpdContent = await upstreamRes.text();
       const finalUrl = upstreamRes.url || realUrl;
       const baseUrl = finalUrl.substring(0, finalUrl.lastIndexOf("/") + 1);
-      const selfBase = `${request.nextUrl.origin}/api/key`;
+      const selfBase = "/api/key";
       const reqHost = request.nextUrl.host;
       const metaSuffix = `|||${decrypted.userAgent || ""}|||${JSON.stringify(customHeaders || {})}`;
       const proxyBaseUrl = `${selfBase}/${encodeB64(baseUrl + metaSuffix)}/`;
@@ -427,17 +430,20 @@ async function handleProxyRequest(
       if (/<BaseURL/i.test(fixedMpd)) {
         fixedMpd = fixedMpd.replace(/<BaseURL([^>]*)>(.*?)<\/BaseURL>/gi, (m, attrs, p1) => {
           const trimmedBase = p1.trim();
-          if (trimmedBase.startsWith("http") && !trimmedBase.includes(reqHost)) {
+          if (trimmedBase.startsWith("/api/key/") || (reqHost && trimmedBase.includes(reqHost))) {
+            return m;
+          }
+          if (trimmedBase.startsWith("http")) {
             return `<BaseURL${attrs}>${selfBase}/${encodeB64(trimmedBase + metaSuffix)}/</BaseURL>`;
           }
-          return m.includes(reqHost) ? m : `<BaseURL${attrs}>${proxyBaseUrl}${trimmedBase}</BaseURL>`;
+          return `<BaseURL${attrs}>${proxyBaseUrl}${trimmedBase}</BaseURL>`;
         });
       } else {
         fixedMpd = fixedMpd.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${proxyBaseUrl}</BaseURL>`);
       }
 
       fixedMpd = fixedMpd.replace(/https?:\/\/[^\s"'><]+/g, (match, offset, str) => {
-        if (match.includes(reqHost)) return match;
+        if (match.includes("/api/key/") || (reqHost && match.includes(reqHost))) return match;
         const prefix = str.slice(Math.max(0, offset - 32), offset).toLowerCase();
         if (/(?:xmlns(?::[a-z0-9_-]+)?|schemalocation|schemeiduri)\s*=\s*["']?[^"']*$/i.test(prefix)) {
           return match;
@@ -471,11 +477,14 @@ async function handleProxyRequest(
       headers: resHeaders,
     });
   } catch (err: any) {
-    try {
-      return NextResponse.redirect(realUrl, 302);
-    } catch {
-      return new NextResponse(`Proxy error: ${err.message}`, { status: 500 });
-    }
+    return new NextResponse(`Error: Upstream unreachable (${err?.message || "timeout"})`, {
+      status: 502,
+      headers: {
+        "Content-Type": "text/plain",
+        "Access-Control-Allow-Origin": "*",
+        "Cache-Control": "no-store",
+      },
+    });
   }
 }
 

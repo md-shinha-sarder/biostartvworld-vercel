@@ -378,6 +378,10 @@ function getHeadersForUrl(url, clientHeaders = {}, slug = null) {
     headers["Referer"] = "https://www.bioscopelive.com/";
     headers["Origin"] = "https://www.bioscopelive.com";
     headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+  } else if (lowercaseUrl.includes("aynaott") || lowercaseUrl.includes("aynascope")) {
+    headers["Referer"] = "https://web.aynaott.com/";
+    headers["Origin"] = "https://web.aynaott.com";
+    headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
   } else {
     const clientUA = clientHeaders["user-agent"];
     headers["User-Agent"] = (clientUA && !/^node$/i.test(clientUA.trim())) ? clientUA : "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -632,10 +636,19 @@ app.post('/api/admin/channel', async (req, res) => {
   }
 });
 
+function getRequestOrigin(req) {
+  const fwdHost = req.headers['x-forwarded-host'] ? req.headers['x-forwarded-host'].toString().split(',')[0].trim() : '';
+  const host = fwdHost || req.get('host') || `localhost:${PORT}`;
+  let proto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').toString().split(',')[0].trim();
+  if (/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) && !fwdHost) {
+    proto = 'http';
+  }
+  return `${proto}://${host}`;
+}
+
 app.get('/api/channels-list', async (req, res) => {
   try {
-    const reqProto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').toString().split(',')[0].trim();
-    const origin = `${reqProto}://${req.get('host')}`;
+    const origin = getRequestOrigin(req);
     const rawType = String(req.query.type || (req.get('referer')?.includes('/akashgo') ? 'akashgo' : (req.get('referer')?.includes('/ayna') ? 'aynaott' : 'biostartvworld'))).toLowerCase();
     const playlistName = (rawType === 'akashgo' || rawType === 'akash')
       ? 'akashgo'
@@ -710,7 +723,7 @@ app.all("/api/clean-playlist", async (req, res) => {
     }
 
     const cleanedM3u = cleanM3uContent(rawM3u);
-    const origin = `${req.protocol}://${req.get("host")}`;
+    const origin = getRequestOrigin(req);
     const parsedChannels = parseM3uToJSON(cleanedM3u, origin);
 
     if (req.query.format === "json" || req.headers.accept?.includes("application/json")) {
@@ -736,7 +749,7 @@ app.all([
   '/api/v1/proxy', '/api/v1/play', '/api/v1/stream',
   '/api/*'
 ], async (req, res, next) => {
-  if (req.path === '/api/site-settings' || req.path === '/api/channels-list' || req.path === '/api/clean-playlist' || req.path === '/api/resolve' || req.path.startsWith('/api/admin')) {
+  if (req.path === '/api/site-settings' || req.path === '/api/channels-list' || req.path === '/api/py_playlist' || req.path === '/api/clean-playlist' || req.path === '/api/resolve' || req.path.startsWith('/api/admin')) {
     return next();
   }
 
@@ -923,8 +936,8 @@ app.all([
     }
   }
 
-  const reqProtocol = (req.headers['x-forwarded-proto'] || req.protocol || 'http').toString().split(',')[0].trim();
-  const reqHost = req.get('host');
+  const reqHost = (req.headers['x-forwarded-host'] || req.get('host') || '').toString().split(',')[0].trim();
+  const proxySelfBase = '/api/key';
 
   let fetchOptions = {
     method: req.method,
@@ -1060,11 +1073,12 @@ app.all([
   }
  
   if (fetchFailed || !streamResponse || !streamResponse.ok) {
-    console.warn(`[Proxy Error] Upstream fetch failed for: ${realUrl}`);
+    const upStatus = streamResponse ? streamResponse.status : 502;
     res.header("Access-Control-Allow-Origin", "*");
     res.header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS, POST, PUT, DELETE");
     res.header("Access-Control-Allow-Headers", "*");
-    return res.status(502).type("text/plain").send(`Error: Stream Offline`);
+    res.header("Cache-Control", "no-store");
+    return res.status(502).type("text/plain").send(`Error: Stream Offline (${upStatus})`);
   }
 
   const contentType = (streamResponse.headers.get("content-type") || "").toLowerCase();
@@ -1125,10 +1139,10 @@ app.all([
       }
 
       if (!currentM3u8.includes("#EXTM3U") || currentM3u8.trim().startsWith("<!DOCTYPE") || currentM3u8.trim().startsWith("<html")) {
-        console.warn(`[Proxy Non-M3U8] Upstream returned non-M3U8 content for: ${finalUrl}`);
         res.header("Access-Control-Allow-Origin", "*");
         res.header("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS, POST, PUT, DELETE");
         res.header("Access-Control-Allow-Headers", "*");
+        res.header("Cache-Control", "no-store");
         return res.status(502).type("text/plain").send("Error: Upstream returned non-M3U8 content.");
       }
       const m3u8Content = currentM3u8;
@@ -1143,7 +1157,7 @@ app.all([
         return baseUrl + p;
       };
 
-      const selfBase = `${reqProtocol}://${reqHost}/api/key`;
+      const selfBase = proxySelfBase;
 
       let fixedM3u8 = m3u8Content.split('\n').map(line => {
         let trimmed = line.trim();
@@ -1187,9 +1201,9 @@ app.all([
   } else if (isMpd) {
     try {
       const mpdContent = await streamResponse.text();
-      const finalUrl = streamResponse.url;
+      const finalUrl = streamResponse.url || realUrl;
       const baseUrl = finalUrl.substring(0, finalUrl.lastIndexOf('/') + 1);
-      const selfBase = `${reqProtocol}://${reqHost}/api/key`;
+      const selfBase = proxySelfBase;
       
       let fixedMpd = mpdContent;
       const basePayload = baseUrl + "|||" + (userAgent || "") + "|||" + JSON.stringify(customHeaders || {});
@@ -1198,11 +1212,14 @@ app.all([
       if (/<BaseURL/i.test(fixedMpd)) {
           fixedMpd = fixedMpd.replace(/<BaseURL([^>]*)>(.*?)<\/BaseURL>/gi, (m, attrs, p1) => {
               const trimmedBase = p1.trim();
-              if (trimmedBase.startsWith('http') && !trimmedBase.includes(reqHost)) {
+              if (trimmedBase.startsWith('/api/key/') || (reqHost && trimmedBase.includes(reqHost))) {
+                  return m;
+              }
+              if (trimmedBase.startsWith('http')) {
                   const p = trimmedBase + "|||" + (userAgent || "") + "|||" + JSON.stringify(customHeaders || {});
                   return `<BaseURL${attrs}>${selfBase}/${encodeURIComponent(encryptUrl(p))}/</BaseURL>`;
               }
-              return m.includes(reqHost) ? m : `<BaseURL${attrs}>${proxyBaseUrl}${trimmedBase}</BaseURL>`;
+              return `<BaseURL${attrs}>${proxyBaseUrl}${trimmedBase}</BaseURL>`;
           });
       } else {
           fixedMpd = fixedMpd.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${proxyBaseUrl}</BaseURL>`);
@@ -1210,7 +1227,7 @@ app.all([
 
       const urlRegex = /https?:\/\/[^\s"'><]+/g;
       fixedMpd = fixedMpd.replace(urlRegex, (match, offset, str) => {
-          if (match.includes(reqHost)) return match;
+          if (match.includes('/api/key/') || (reqHost && match.includes(reqHost))) return match;
           // Do not corrupt XML namespaces, schema locations, or DASH schemeIdUri attributes
           const prefix = str.slice(Math.max(0, offset - 32), offset).toLowerCase();
           if (/(?:xmlns(?::[a-z0-9_-]+)?|schemalocation|schemeiduri)\s*=\s*["']?[^"']*$/i.test(prefix)) {
@@ -1668,8 +1685,7 @@ const servePythonOrFallbackM3u = async (req, res, targetType) => {
       return res.sendFile(pyM3uPath);
     }
   }
-  const reqProto = (req.headers['x-forwarded-proto'] || req.protocol || 'http').toString().split(',')[0].trim();
-  const origin = `${reqProto}://${req.get("host")}`;
+  const origin = getRequestOrigin(req);
   const data = await getPlaylist(targetType, getConfiguredUrls(targetType, []), origin);
   res.header("Content-Type", "text/plain; charset=utf-8");
   res.header("Cache-Control", "no-store");
@@ -1689,6 +1705,41 @@ app.get("/*.m3u", async (req, res) => {
   const requestedName = req.path.replace(/^\//, '').replace(/\.m3u$/i, '').toLowerCase();
   const targetType = functionRunners[requestedName] ? requestedName : "biostartvworld";
   return servePythonOrFallbackM3u(req, res, targetType);
+});
+
+app.get("/api/py_playlist", async (req, res) => {
+  const rawType = String(req.query.type || "biostartvworld").toLowerCase().trim();
+  const targetType = (rawType === "akash" || rawType === "akashgo")
+    ? "akashgo"
+    : ((rawType === "ayna" || rawType === "aynaott")
+      ? "aynaott"
+      : (functionRunners[rawType] ? rawType : "biostartvworld"));
+  const fmt = String(req.query.format || "m3u").toLowerCase().trim();
+  if (fmt === "json") {
+    const pyJsonPath = path.join(__dirname, "public", "data", `${targetType}.json`);
+    if (fs.existsSync(pyJsonPath)) {
+      res.header("Content-Type", "application/json; charset=utf-8");
+      res.header("Access-Control-Allow-Origin", "*");
+      return res.sendFile(pyJsonPath);
+    }
+    const data = await getPlaylist(targetType, getConfiguredUrls(targetType, []), getRequestOrigin(req));
+    return res.json(data.json);
+  }
+  return servePythonOrFallbackM3u(req, res, targetType);
+});
+
+app.get("/script.js", (req, res) => {
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  res.sendFile(path.join(__dirname, "script.js"));
+});
+
+app.get("/style.css", (req, res) => {
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.setHeader("Pragma", "no-cache");
+  res.setHeader("Expires", "0");
+  res.sendFile(path.join(__dirname, "style.css"));
 });
 
 app.use("/public", express.static(path.join(__dirname, "public")));
@@ -1712,20 +1763,6 @@ app.get("/favicon.ico", (req, res) => {
 
 app.get("/logo.jpg", (req, res) => {
   res.sendFile(path.join(__dirname, "logo.jpg"));
-});
-
-app.get("/script.js", (req, res) => {
-  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("Expires", "0");
-  res.sendFile(path.join(__dirname, "script.js"));
-});
-
-app.get("/style.css", (req, res) => {
-  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  res.setHeader("Pragma", "no-cache");
-  res.setHeader("Expires", "0");
-  res.sendFile(path.join(__dirname, "style.css"));
 });
 
 app.get(["/akashgo", "/akashgo/", "/akashgo/index.html"], (req, res) => {

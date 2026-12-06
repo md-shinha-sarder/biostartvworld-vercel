@@ -286,6 +286,7 @@ function normalizeChannelBackupKey(name) {
     norm = norm.replace(/\[paid\]/gi, "");
     norm = norm.replace(/\bgazi\s*tv\b/gi, "gtv");
     norm = norm.replace(/\bt\s*sports\b/gi, "tsports");
+    norm = norm.replace(/\bsony\s*ten\s*sports\s*(\d+)\b/gi, "sony sports ten $1");
     norm = norm.replace(/\bsony\s*ten\s*(\d+)\b/gi, "sony sports ten $1");
     norm = norm.replace(/\bsony\s*sports\s*ten\s*(\d+)\b/gi, "sony sports ten $1");
     norm = norm.replace(/\bstar\s*sports\s*(\d+)\b/gi, "star sports $1");
@@ -1056,8 +1057,10 @@ function playChannel(c, trackIndex = 0, forceVideoJs = false, proxyOverride = nu
         })
     );
     const isCorsDomain = /tapmad|fancode|roar|tsports|akashgo|gpcdn|bingeakashgo|akashim|bioscopelive|bioscope|toffeelive\.com|getaj\.net|jagobd/i.test(directLower);
+    const isStrictProxyDomain = /tapmad|fancode|roar|tsports|akashgo|bingeakashgo|akashim|bioscopelive|bioscope|toffeelive\.com|getaj\.net|jagobd/i.test(directLower);
     const prefersProxy = isMixedHttp || hasForbiddenHeader || isCorsDomain;
     const shouldProxy = (proxyOverride !== null) ? proxyOverride : prefersProxy;
+    const canTryDirectFallback = !isMixedHttp && !hasForbiddenHeader && !isStrictProxyDomain;
 
     const streamUrl = shouldProxy ? getProxiedStreamUrl(c.id, realDirectUrl, effectiveProxyCh) : realDirectUrl;
     const rawLower = (rawUrl || "").toLowerCase();
@@ -1093,7 +1096,8 @@ function playChannel(c, trackIndex = 0, forceVideoJs = false, proxyOverride = nu
         if (isHandlingFailure || playToken !== activePlayToken) return;
         if (loadTimeout) { clearTimeout(loadTimeout); loadTimeout = null; }
 
-        if (!triedAlternate && !isMixedHttp) {
+        const allowAlternate = !triedAlternate && (shouldProxy ? canTryDirectFallback : true);
+        if (allowAlternate) {
             isHandlingFailure = true;
             playChannel(c, trackIndex, forceVideoJs, !shouldProxy, true);
             return;
@@ -1758,23 +1762,38 @@ function applySettings(s) {
 
 async function boot() {
     const settingsUrl = isAkashgoPage ? "/api/site-settings?type=akashgo" : (isAynaPage ? "/api/site-settings?type=ayna" : "/api/site-settings");
-    const channelsUrl = isAkashgoPage ? "/api/channels-list?type=akashgo" : (isAynaPage ? "/api/channels-list?type=aynaott" : "/api/channels-list");
+    const pyType = isAkashgoPage ? "akashgo" : (isAynaPage ? "aynaott" : "biostartvworld");
+    const pyJsonUrl = `/data/${pyType}.json`;
+    const pyServerlessM3uUrl = `/api/py_playlist?type=${pyType}&format=m3u`;
+    const channelsUrl = `/api/channels-list?type=${pyType}`;
     try {
         const [settings, m3uTxt] = await Promise.all([
             fetch(settingsUrl).then(r => r.ok ? r.json() : null).catch(() => null),
             fetch(FALLBACK_M3U, { cache: "no-store" }).then(r => r.ok ? r.text() : "").catch(() => "")
         ]);
         if (settings) applySettings(settings);
-        if (m3uTxt && m3uTxt.includes("#EXTINF")) {
+        let activeM3u = (m3uTxt && m3uTxt.includes("#EXTINF")) ? m3uTxt : "";
+        if (!activeM3u) {
+            activeM3u = await fetch(pyServerlessM3uUrl, { cache: "no-store" })
+                .then(r => r.ok ? r.text() : "")
+                .catch(() => "");
+        }
+        if (activeM3u && activeM3u.includes("#EXTINF")) {
             channels = [];
-            parseM3U(m3uTxt);
+            parseM3U(activeM3u);
             if (channels.length > 0) {
                 afterLoad();
                 return;
             }
         }
 
-        const rows = await fetch(channelsUrl).then(r => r.ok ? r.json() : []).catch(() => []);
+        let rows = await fetch(pyJsonUrl, { cache: "no-store" }).then(r => r.ok ? r.json() : []).catch(() => []);
+        if ((!Array.isArray(rows) || !rows.length) && (isAkashgoPage || isAynaPage)) {
+            rows = await fetch(channelsUrl).then(r => r.ok ? r.json() : []).catch(() => []);
+        }
+        if (!Array.isArray(rows) || !rows.length) {
+            rows = await fetch(channelsUrl).then(r => r.ok ? r.json() : []).catch(() => []);
+        }
         if (rows && rows.length) {
             const merged = [];
             const seenMap = new Map();

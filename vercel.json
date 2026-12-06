@@ -4,7 +4,8 @@
   "buildCommand": "npm run build",
   "functions": {
     "api/*.py": {
-      "maxDuration": 30
+      "maxDuration": 30,
+      "includeFiles": "scripts/**,public/data/settings.json,public/*.m3u"
     }
   },
   "headers": [
@@ -26,6 +27,11 @@
     }
   ],
   "rewrites": [
+    { "source": "/", "destination": "/site/index.html" },
+    { "source": "/akashgo", "destination": "/site/akashgo.html" },
+    { "source": "/akashgo/", "destination": "/site/akashgo.html" },
+    { "source": "/ayna", "destination": "/site/ayna.html" },
+    { "source": "/ayna/", "destination": "/site/ayna.html" },
     { "source": "/public/:path*", "destination": "/:path*" },
     { "source": "/favicon.ico", "destination": "/images/favicon.png" },
     { "source": "/akash_live.m3u", "destination": "/akashgolive.m3u" },

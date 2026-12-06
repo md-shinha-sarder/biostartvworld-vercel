@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import ssl
 import sys
 import urllib.error
@@ -253,6 +254,7 @@ def normalize_channel_name(name: str) -> str:
     norm = re.sub(r"\s*-\s*server\s*\d+\s*", "", norm, flags=re.I)
     norm = re.sub(r"\bgazi\s*tv\b", "gtv", norm, flags=re.I)
     norm = re.sub(r"\bt\s*sports\b", "tsports", norm, flags=re.I)
+    norm = re.sub(r"\bsony\s*ten\s*sports\s*(\d+)\b", r"sony sports ten \1", norm, flags=re.I)
     norm = re.sub(r"\bsony\s*ten\s*(\d+)\b", r"sony sports ten \1", norm, flags=re.I)
     norm = re.sub(r"\bsony\s*sports\s*ten\s*(\d+)\b", r"sony sports ten \1", norm, flags=re.I)
     norm = re.sub(r"\bstar\s*sports\s*(\d+)\b", r"star sports \1", norm, flags=re.I)
@@ -739,6 +741,24 @@ def build_playlist(
     }
 
 
+def sync_static_site_files(root_dir: Path = ROOT_DIR) -> None:
+    public_dir = root_dir / "public"
+    site_dir = public_dir / "site"
+    public_dir.mkdir(parents=True, exist_ok=True)
+    site_dir.mkdir(parents=True, exist_ok=True)
+
+    copies = [
+        (root_dir / "style.css", public_dir / "style.css"),
+        (root_dir / "script.js", public_dir / "script.js"),
+        (root_dir / "index.html", site_dir / "index.html"),
+        (root_dir / "akashgo" / "index.html", site_dir / "akashgo.html"),
+        (root_dir / "ayna" / "index.html", site_dir / "ayna.html"),
+    ]
+    for src, dst in copies:
+        if src.exists():
+            shutil.copyfile(src, dst)
+
+
 def generate_all(
     root_dir: Path = ROOT_DIR,
     groups: Optional[List[str]] = None,
@@ -751,6 +771,7 @@ def generate_all(
     if write_files:
         public_dir.mkdir(parents=True, exist_ok=True)
         data_dir.mkdir(parents=True, exist_ok=True)
+        sync_static_site_files(root_dir)
 
     target_groups = groups if groups else GENERATION_ORDER
     local_m3u_cache: Dict[str, str] = {}

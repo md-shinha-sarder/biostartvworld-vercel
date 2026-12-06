@@ -148,6 +148,10 @@ export async function onRequest(context) {
             headers["Referer"] = "https://www.bioscopelive.com/";
             headers["Origin"] = "https://www.bioscopelive.com";
             headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+        } else if (lowercaseUrl.includes("aynaott") || lowercaseUrl.includes("aynascope")) {
+            headers["Referer"] = "https://web.aynaott.com/";
+            headers["Origin"] = "https://web.aynaott.com";
+            headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
         } else {
             const clientUA = clientHeaders.get("user-agent");
             headers["User-Agent"] = (clientUA && !/^node$/i.test(clientUA.trim()))
@@ -430,7 +434,7 @@ export async function onRequest(context) {
                 return baseUrl + p;
             };
 
-            const selfBase = `${reqUrl.origin}/api/key`;
+            const selfBase = "/api/key";
 
             const fixedM3u8 = m3u8Content.split("\n").map((line) => {
                 const trimmed = line.trim();
@@ -493,7 +497,7 @@ export async function onRequest(context) {
             const mpdContent = await streamResponse.text();
             const finalUrl = streamResponse.url || realUrl;
             const baseUrl = finalUrl.substring(0, finalUrl.lastIndexOf("/") + 1);
-            const selfBase = `${reqUrl.origin}/api/key`;
+            const selfBase = "/api/key";
             const basePayload = baseUrl + "|||" + (userAgent || "") + "|||" + JSON.stringify(customHeaders || {});
             const proxyBaseUrl = `${selfBase}/${encodeURIComponent(encodeBase64(basePayload))}/`;
 
@@ -501,18 +505,21 @@ export async function onRequest(context) {
             if (/<BaseURL/i.test(fixedMpd)) {
                 fixedMpd = fixedMpd.replace(/<BaseURL([^>]*)>(.*?)<\/BaseURL>/gi, (m, attrs, p1) => {
                     const trimmedBase = p1.trim();
-                    if (trimmedBase.startsWith("http") && !trimmedBase.includes(reqUrl.host)) {
+                    if (trimmedBase.startsWith("/api/key/") || (reqUrl.host && trimmedBase.includes(reqUrl.host))) {
+                        return m;
+                    }
+                    if (trimmedBase.startsWith("http")) {
                         const p = trimmedBase + "|||" + (userAgent || "") + "|||" + JSON.stringify(customHeaders || {});
                         return `<BaseURL${attrs}>${selfBase}/${encodeURIComponent(encodeBase64(p))}/</BaseURL>`;
                     }
-                    return m.includes(reqUrl.host) ? m : `<BaseURL${attrs}>${proxyBaseUrl}${trimmedBase}</BaseURL>`;
+                    return `<BaseURL${attrs}>${proxyBaseUrl}${trimmedBase}</BaseURL>`;
                 });
             } else {
                 fixedMpd = fixedMpd.replace(/(<MPD[^>]*>)/i, `$1\n  <BaseURL>${proxyBaseUrl}</BaseURL>`);
             }
 
             fixedMpd = fixedMpd.replace(/https?:\/\/[^\s"'><]+/g, (match, offset, str) => {
-                if (match.includes(reqUrl.host)) return match;
+                if (match.includes("/api/key/") || (reqUrl.host && match.includes(reqUrl.host))) return match;
                 const prefix = str.slice(Math.max(0, offset - 32), offset).toLowerCase();
                 if (/(?:xmlns(?::[a-z0-9_-]+)?|schemalocation|schemeiduri)\s*=\s*["']?[^"']*$/i.test(prefix)) {
                     return match;
