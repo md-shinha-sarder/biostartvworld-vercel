@@ -1,0 +1,10 @@
+{
+  "name": "Remix biostartvworld",
+  "description": "Imported from GitHub: md-shinha-sarder/biostartvworld",
+  "requestFramePermissions": [
+    "encrypted-media"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

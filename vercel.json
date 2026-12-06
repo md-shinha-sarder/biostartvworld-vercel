@@ -1,0 +1,37 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "buildCommand": "npm run build",
+  "functions": {
+    "api/*.py": {
+      "maxDuration": 30
+    }
+  },
+  "headers": [
+    {
+      "source": "/(.*\\.m3u)",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=0, s-maxage=300, stale-while-revalidate=600" }
+      ]
+    },
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Access-Control-Allow-Methods", "value": "GET, HEAD, POST, PUT, OPTIONS" },
+        { "key": "Access-Control-Allow-Headers", "value": "*" }
+      ]
+    }
+  ],
+  "rewrites": [
+    { "source": "/public/:path*", "destination": "/:path*" },
+    { "source": "/favicon.ico", "destination": "/images/favicon.png" },
+    { "source": "/akash_live.m3u", "destination": "/akashgolive.m3u" },
+    { "source": "/akash_live_clean.m3u", "destination": "/akashgolive.m3u" },
+    { "source": "/akash_clean.m3u", "destination": "/akashgo.m3u" },
+    { "source": "/akashgo/akashgo.m3u", "destination": "/akashgo.m3u" },
+    { "source": "/ayna/aynaott.m3u", "destination": "/aynaott.m3u" }
+  ]
+}

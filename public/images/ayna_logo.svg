@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420">
+  <defs>
+    <!-- Dark background shadow -->
+    <filter id="glow3d" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#000000" flood-opacity="0.9"/>
+      <feDropShadow dx="3" dy="12" stdDeviation="3" flood-color="#4a0000" flood-opacity="0.8"/>
+    </filter>
+
+    <!-- Main glossy red gradient -->
+    <linearGradient id="redMain" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff2e2e"/>
+      <stop offset="25%" stop-color="#e60000"/>
+      <stop offset="65%" stop-color="#b30000"/>
+      <stop offset="100%" stop-color="#660000"/>
+    </linearGradient>
+
+    <!-- Bevel light highlight -->
+    <linearGradient id="redBevel" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff7373"/>
+      <stop offset="40%" stop-color="#d90000"/>
+      <stop offset="100%" stop-color="#400000"/>
+    </linearGradient>
+
+    <!-- Dark bevel outline for 3D extrusion effect -->
+    <linearGradient id="darkStroke" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#330000"/>
+      <stop offset="100%" stop-color="#0a0000"/>
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(40, 20)" filter="url(#glow3d)">
+    <!-- Letter A (Left) -->
+    <g transform="translate(10, 0)">
+      <!-- Outer A Body -->
+      <path d="M 125,20 L 235,350 L 165,350 L 140,260 L 65,260 L 40,350 L -30,350 Z
+               M 103,90 L 80,200 L 125,200 Z" 
+            fill="url(#redMain)" stroke="url(#darkStroke)" stroke-width="6" stroke-linejoin="round"/>
+      <!-- Inner top triangular hole -->
+      <polygon points="103,95 83,195 123,195" fill="#0d0202" stroke="#4a0000" stroke-width="2"/>
+      <!-- Play Button Triangle inside lower A inner gap -->
+      <polygon points="78,280 78,335 125,307.5" fill="url(#redMain)" stroke="#ff4d4d" stroke-width="2.5" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Letter Y -->
+    <g transform="translate(290, 0)">
+      <path d="M 0,20 L 75,20 L 138,170 L 200,20 L 275,20 L 175,210 L 175,350 L 100,350 L 100,210 Z" 
+            fill="url(#redMain)" stroke="url(#darkStroke)" stroke-width="6" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Letter N -->
+    <g transform="translate(590, 0)">
+      <path d="M 0,20 L 75,20 L 175,230 L 175,20 L 245,20 L 245,350 L 170,350 L 70,140 L 70,350 L 0,350 Z" 
+            fill="url(#redMain)" stroke="url(#darkStroke)" stroke-width="6" stroke-linejoin="round"/>
+    </g>
+
+    <!-- Letter A (Right) -->
+    <g transform="translate(860, 0)">
+      <!-- Outer A Body -->
+      <path d="M 125,20 L 235,350 L 165,350 L 140,260 L 65,260 L 40,350 L -30,350 Z
+               M 103,90 L 80,200 L 125,200 Z" 
+            fill="url(#redMain)" stroke="url(#darkStroke)" stroke-width="6" stroke-linejoin="round"/>
+      <!-- Inner top triangular hole -->
+      <polygon points="103,95 83,195 123,195" fill="#0d0202" stroke="#4a0000" stroke-width="2"/>
+      <!-- Play Button Triangle inside lower A inner gap -->
+      <polygon points="78,280 78,335 125,307.5" fill="url(#redMain)" stroke="#ff4d4d" stroke-width="2.5" stroke-linejoin="round"/>
+    </g>
+  </g>
+</svg>

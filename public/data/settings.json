@@ -1,0 +1,43 @@
+{
+  "site_name": "Biostar TV World",
+  "logo_url": "/public/images/logo.png",
+  "watermark_url": "/public/images/logo.png",
+  "telegram_url": "https://t.me/biostartvworld24",
+  "notice_title": "Welcome to Biostar TV World!",
+  "notice_text": "For the best experience, latest updates, and support, please join our official Telegram channel.",
+  "notice_enabled": true,
+  "seo": {
+    "meta_title": "Biostar TV World - Watch Free Live TV & Sports Streaming HD",
+    "meta_description": "Watch live television channels, sports matches, news and movies in HD online for free on Biostar TV World.",
+    "meta_keywords": "live tv, toffee, sports live, bdix tv, cricket live, live football, free streaming",
+    "og_image": "/public/images/logo.png"
+  },
+  "playlists": {
+    "biostartvworld": [
+      "local:///sports-live.m3u",
+      "local:///toffee.m3u",
+      "local:///akashgo.m3u",
+      "local:///aynaott.m3u",
+      "https://raw.githubusercontent.com/saeidrahmanbd/BDIX-IPTV/refs/heads/main/IPTV-Playlist.m3u",
+      "https://raw.githubusercontent.com/sm-monirulislam/SM-IPTV/refs/heads/main/Combined_Live_TV.m3u",
+      "https://raw.githubusercontent.com/abusaeeidx/CricHd-playlists-Auto-Update-permanent/refs/heads/main/ALL.m3u"
+    ],
+    "toffee": [
+      "https://raw.githubusercontent.com/srhady/toffee-bd/refs/heads/main/toffee_playlist.m3u"
+    ],
+    "akashgo": [
+      "https://raw.githubusercontent.com/iptvorg-bd/Akash-Go/refs/heads/main/akash_go.m3u"
+    ],
+    "aynaott": [
+      "https://raw.githubusercontent.com/MohammadKobirShah/AynaOTT-M3U/refs/heads/main/output/aynaott_live.m3u"
+    ],
+    "iptv": [
+      "https://raw.githubusercontent.com/srhady/willow-event/refs/heads/main/live_sports.m3u",
+      "https://raw.githubusercontent.com/raselmia9/Fancodebd2/refs/heads/main/playlist.m3u",
+      "https://gist.githubusercontent.com/albatr0ssss/3cff7a26be49b1d352c15f615067e7cd/raw/tapmad_bd.m3u",
+      "https://raw.githubusercontent.com/md-shinha-sarder/playlist/refs/heads/main/fifa.m3u",
+      "https://raw.githubusercontent.com/biostartvworld/playlist/refs/heads/main/playlist.m3u",
+      "https://raw.githubusercontent.com/BINOD-XD/Toffee-Auto-Update-Playlist/refs/heads/main/toffee_NS_Player.m3u"
+    ]
+  }
+}

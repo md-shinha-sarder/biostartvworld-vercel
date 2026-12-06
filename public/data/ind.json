@@ -1,0 +1,28 @@
+[
+  {
+    "id": "btv",
+    "name": "BTV",
+    "logo": "https://www.btvlive.gov.bd/_next/image?url=https%3A%2F%2Fd38ll44lbmt52p.cloudfront.net%2Fcms%2Fchannel_poster%2F1677040358634_BTVogo.png&w=1920&q=75",
+    "cat": "Entertainment",
+    "category": "Entertainment",
+    "stream": "https://nkafmbewiff.gpcdn.net/tile_2/1080p.m3u8",
+    "stream_url": "https://nkafmbewiff.gpcdn.net/tile_2/1080p.m3u8",
+    "tracks": [
+      "https://nkafmbewiff.gpcdn.net/tile_2/1080p.m3u8"
+    ],
+    "track_details": [
+      {
+        "url": "https://nkafmbewiff.gpcdn.net/tile_2/1080p.m3u8",
+        "headers": {
+          "Referer": "https://akashgo.com/",
+          "Origin": "https://akashgo.com"
+        }
+      }
+    ],
+    "updated_at": "2026-12-06T17:06:46.903989+00:00",
+    "headers": {
+      "Referer": "https://akashgo.com/",
+      "Origin": "https://akashgo.com"
+    }
+  }
+]
