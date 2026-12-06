@@ -278,7 +278,7 @@ def get_channel_score(ch: Dict[str, Any]) -> int:
     return 3
 
 
-def fetch_text(url: str, timeout: int = 12) -> str:
+def fetch_text(url: str, timeout: int = 8) -> str:
     try:
         req = urllib.request.Request(
             url,
@@ -356,9 +356,9 @@ def parse_m3u_or_json_content(content: str) -> List[Dict[str, Any]]:
                         headers[format_header_key(str(k))] = str(v)
 
                 raw_channels.append({
-                    "name": format_title_case(name),
+                    "name": name.strip(),
                     "logo": str(item.get("logo") or DEFAULT_LOGO),
-                    "category": format_title_case(str(item.get("category") or item.get("cat") or "LIVE")),
+                    "category": str(item.get("category") or item.get("cat") or "LIVE").strip() or "LIVE",
                     "streams": [clean_url],
                     "user_agent": str(item.get("user_agent") or url_ua or ""),
                     "headers": headers,
@@ -397,10 +397,19 @@ def parse_m3u_or_json_content(content: str) -> List[Dict[str, Any]]:
                 current_ch = None
                 continue
 
+            tvg_id_match = re.search(r'tvg-id=["\']([^"\']*)["\']', line, re.I)
+            tvg_name_match = re.search(r'tvg-name=["\']([^"\']*)["\']', line, re.I)
+            tvg_country_match = re.search(r'tvg-country=["\']([^"\']*)["\']', line, re.I)
+            tvg_lang_match = re.search(r'tvg-language=["\']([^"\']*)["\']', line, re.I)
+
             current_ch = {
-                "name": format_title_case(name),
+                "name": name,
                 "logo": logo or DEFAULT_LOGO,
-                "category": format_title_case(category),
+                "category": category or "Others",
+                "tvg_id": tvg_id_match.group(1).strip() if tvg_id_match else "",
+                "tvg_name": tvg_name_match.group(1).strip() if tvg_name_match else "",
+                "tvg_country": tvg_country_match.group(1).strip() if tvg_country_match else "",
+                "tvg_language": tvg_lang_match.group(1).strip() if tvg_lang_match else "",
                 "streams": [],
                 "user_agent": "",
                 "headers": {},
@@ -465,11 +474,8 @@ def resolve_local_ref(url: str, local_m3u_cache: Dict[str, str], root_dir: Path)
         name = url[len("local:///"):].lstrip("/").replace(".m3u", "")
         if name in local_m3u_cache:
             return local_m3u_cache[name]
-        local_file = root_dir / "public" / f"{name}.m3u"
-        if local_file.exists():
-            return local_file.read_text(encoding="utf-8", errors="ignore")
-        return ""
-    if "biostartvworld.pages.dev/" in url and url.endswith(".m3u"):
+        return None
+    if ("biostartvworld.xyz/" in url or "biostartvworld.pages.dev/" in url) and url.endswith(".m3u"):
         name = urllib.parse.urlparse(url).path.lstrip("/").replace(".m3u", "")
         if name in local_m3u_cache:
             return local_m3u_cache[name]
@@ -493,27 +499,68 @@ def get_urls_for_type(playlist_type: str, settings: Dict[str, Any]) -> List[str]
     return list(DEFAULT_PLAYLISTS.get(playlist_type, DEFAULT_PLAYLISTS["biostartvworld"]))
 
 
+def expand_playlist_urls(
+    urls: List[str],
+    local_m3u_cache: Dict[str, str],
+    root_dir: Path,
+    settings: Dict[str, Any],
+    visited: Optional[set] = None,
+) -> Tuple[List[str], List[str], List[str]]:
+    visited = visited if visited is not None else set()
+    contents: List[str] = []
+    remote_urls: List[str] = []
+    fallback_names: List[str] = []
+
+    for u in urls:
+        cached_content = resolve_local_ref(u, local_m3u_cache, root_dir)
+        if cached_content is not None:
+            if cached_content:
+                contents.append(cached_content)
+            continue
+
+        if u.startswith("local:///"):
+            dep_name = u[len("local:///"):].lstrip("/").replace(".m3u", "")
+            if dep_name not in visited:
+                visited.add(dep_name)
+                fallback_names.append(dep_name)
+                dep_urls = get_urls_for_type(dep_name, settings)
+                sub_contents, sub_remote, sub_fb = expand_playlist_urls(
+                    dep_urls, local_m3u_cache, root_dir, settings, visited
+                )
+                contents.extend(sub_contents)
+                remote_urls.extend(sub_remote)
+                fallback_names.extend(sub_fb)
+            continue
+
+        remote_urls.append(u)
+
+    # Deduplicate remote URLs while preserving order
+    dedup_remote: List[str] = []
+    seen = set()
+    for r in remote_urls:
+        if r not in seen:
+            seen.add(r)
+            dedup_remote.append(r)
+
+    return contents, dedup_remote, fallback_names
+
+
 def build_playlist(
     playlist_type: str,
     urls: List[str],
     local_m3u_cache: Optional[Dict[str, str]] = None,
     root_dir: Path = ROOT_DIR,
     verify: bool = False,
+    settings: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     local_m3u_cache = local_m3u_cache or {}
-    contents: List[str] = []
-    remote_urls: List[str] = []
-
-    for u in urls:
-        local_content = resolve_local_ref(u, local_m3u_cache, root_dir)
-        if local_content is not None:
-            if local_content:
-                contents.append(local_content)
-        else:
-            remote_urls.append(u)
+    effective_settings = settings if settings is not None else load_settings(root_dir)
+    contents, remote_urls, fallback_names = expand_playlist_urls(
+        urls, local_m3u_cache, root_dir, effective_settings, {playlist_type}
+    )
 
     if remote_urls:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(10, len(remote_urls))) as ex:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(12, len(remote_urls))) as ex:
             for text in ex.map(fetch_text, remote_urls):
                 if text:
                     contents.append(text)
@@ -522,101 +569,45 @@ def build_playlist(
     for content in contents:
         raw_channels.extend(parse_m3u_or_json_content(content))
 
-    # Ensure BTV is present in main/akashgo/iptv playlists
-    if playlist_type not in ("aynaott", "toffee", "sports", "sports-live"):
-        raw_channels.insert(0, {
-            "name": "BTV",
-            "logo": "https://www.btvlive.gov.bd/_next/image?url=https%3A%2F%2Fd38ll44lbmt52p.cloudfront.net%2Fcms%2Fchannel_poster%2F1677040358634_BTVogo.png&w=1920&q=75",
-            "category": "Entertainment",
-            "streams": ["https://nkafmbewiff.gpcdn.net/tile_2/1080p.m3u8"],
-            "user_agent": "",
-            "headers": {"Referer": "https://akashgo.com/", "Origin": "https://akashgo.com"},
-            "license_key": "",
-            "license_type": "",
-        })
-
-    # Add Toffee VIP fallback in iptv playlist
-    if playlist_type == "iptv":
-        raw_channels.append({
-            "name": "TOFFEE Sports VIP",
-            "logo": "https://images.toffeelive.com/images/program/19779/logo/240x240/mobile_logo_975410001725875598.png",
-            "category": "LIVE",
-            "streams": ["https://bldcmprod-cdn.toffeelive.com/cdn/live/sports_highlights/playlist.m3u8"],
-            "user_agent": "okhttp/4.11.0",
-            "headers": {
-                "Cookie": "Edge-Cache-Cookie=URLPrefix=aHR0cHM6Ly9ibGRjbXByb2QtY2RuLnRvZmZlZWxpdmUuY29t:Expires=1784277720:KeyName=prod_linear:Signature=G2XPs5uNEwsOWKRk_Wdp9dpBFCrGrHSx05cTT9Bw3n8L5KXHHLOdlK5FSXDGTsfTg87Ywl1wcUeYJ9Ppy7nFAg"
-            },
-            "license_key": "",
-            "license_type": "",
-        })
-
-    merged: List[Dict[str, Any]] = []
-    channel_map: Dict[str, Dict[str, Any]] = {}
+    # Preserve exact playlist entries, names, categories, and order
+    ordered_entries: List[Dict[str, Any]] = []
+    seen_pairs = set()
 
     for ch in raw_channels:
-        norm = normalize_channel_name(ch["name"])
-        if not norm:
+        clean_name = str(ch.get("name") or "Channel").strip()
+        if not clean_name:
             continue
-
-        clean_name = re.sub(r"\s*\[PAID\]\s*", "", ch["name"], flags=re.I)
-        clean_name = re.sub(r"\s*-\s*Server\s*\d+\s*", "", clean_name, flags=re.I).strip() or ch["name"]
-
-        entry = channel_map.get(norm)
-        if not entry:
-            entry = {
+        for s in ch.get("streams") or []:
+            if not s:
+                continue
+            pair_key = (clean_name.lower(), s)
+            if pair_key in seen_pairs:
+                continue
+            seen_pairs.add(pair_key)
+            ordered_entries.append({
                 "name": clean_name,
-                "logo": ch["logo"] or DEFAULT_LOGO,
-                "category": ch["category"] or "Others",
-                "tracks": [],
-                "track_details": [],
+                "logo": ch.get("logo") or DEFAULT_LOGO,
+                "category": str(ch.get("category") or "Others").strip() or "Others",
+                "tvg_id": ch.get("tvg_id") or "",
+                "tvg_name": ch.get("tvg_name") or "",
+                "tvg_country": ch.get("tvg_country") or "",
+                "tvg_language": ch.get("tvg_language") or "",
+                "url": s,
                 "user_agent": ch.get("user_agent") or "",
                 "headers": dict(ch.get("headers") or {}),
                 "license_key": ch.get("license_key") or "",
                 "license_type": ch.get("license_type") or "",
-            }
-            channel_map[norm] = entry
-            merged.append(entry)
-        else:
-            if len(clean_name) > len(entry["name"]) and "backup" not in clean_name.lower() and "alt" not in clean_name.lower():
-                entry["name"] = clean_name
-            if ("logo.png" in entry["logo"] or not entry["logo"]) and ch["logo"] and "logo.png" not in ch["logo"]:
-                entry["logo"] = ch["logo"]
-            if ch.get("license_key") and not entry["license_key"]:
-                entry["license_key"] = ch["license_key"]
-            if ch.get("license_type") and not entry["license_type"]:
-                entry["license_type"] = ch["license_type"]
-            if ch.get("user_agent") and not entry["user_agent"]:
-                entry["user_agent"] = ch["user_agent"]
-            if ch.get("headers"):
-                entry["headers"].update(ch["headers"])
+            })
 
-        for s in ch["streams"]:
-            if not s or s in entry["tracks"]:
-                continue
-            entry["tracks"].append(s)
-            detail: Dict[str, Any] = {"url": s}
-            if ch.get("headers"):
-                detail["headers"] = dict(ch["headers"])
-            if ch.get("user_agent"):
-                detail["user_agent"] = ch["user_agent"]
-            if ch.get("license_key"):
-                detail["license_key"] = ch["license_key"]
-            if ch.get("license_type"):
-                detail["license_type"] = ch["license_type"]
-            entry["track_details"].append(detail)
-
-    merged.sort(key=get_channel_score)
-
-    if verify:
+    if verify and ordered_entries:
         probe_tasks: Dict[str, Tuple[str, Dict[str, str], str]] = {}
-        for ch in merged:
-            for td in ch["track_details"]:
-                u = td["url"]
-                hdrs = td.get("headers") or ch.get("headers") or {}
-                ua = td.get("user_agent") or ch.get("user_agent") or ""
-                pkey = f"{u}|||{ua}|||{json.dumps(hdrs, sort_keys=True)}"
-                if pkey not in probe_tasks:
-                    probe_tasks[pkey] = (u, hdrs, ua)
+        for td in ordered_entries:
+            u = td["url"]
+            hdrs = td.get("headers") or {}
+            ua = td.get("user_agent") or ""
+            pkey = f"{u}|||{ua}|||{json.dumps(hdrs, sort_keys=True)}"
+            if pkey not in probe_tasks:
+                probe_tasks[pkey] = (u, hdrs, ua)
 
         probe_results: Dict[str, bool] = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
@@ -637,22 +628,14 @@ def build_playlist(
     used_ids = set()
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
-    for ch in merged:
-        working_tracks: List[str] = []
-        working_details: List[Dict[str, Any]] = []
-        for td in ch["track_details"]:
-            u = td["url"]
-            if verify:
-                hdrs = td.get("headers") or ch.get("headers") or {}
-                ua = td.get("user_agent") or ch.get("user_agent") or ""
-                pkey = f"{u}|||{ua}|||{json.dumps(hdrs, sort_keys=True)}"
-                if not probe_results.get(pkey, False):
-                    continue
-            working_tracks.append(u)
-            working_details.append(td)
-
-        if not working_tracks:
-            continue
+    for ch in ordered_entries:
+        u = ch["url"]
+        eff_hdrs = ch.get("headers") or {}
+        eff_ua = ch.get("user_agent") or ""
+        if verify:
+            pkey = f"{u}|||{eff_ua}|||{json.dumps(eff_hdrs, sort_keys=True)}"
+            if not probe_results.get(pkey, False):
+                continue
 
         base_slug = make_slug(ch["name"])
         cid = base_slug
@@ -662,12 +645,19 @@ def build_playlist(
             counter += 1
         used_ids.add(cid)
 
-        primary = working_details[0]
         logo = ch["logo"] if str(ch["logo"]).startswith("http") else DEFAULT_LOGO
-        eff_hdrs = primary.get("headers") or ch.get("headers") or {}
-        eff_ua = primary.get("user_agent") or ch.get("user_agent") or ""
-        eff_lic_key = primary.get("license_key") or ch.get("license_key") or ""
-        eff_lic_type = primary.get("license_type") or ch.get("license_type") or ""
+        eff_lic_key = ch.get("license_key") or ""
+        eff_lic_type = ch.get("license_type") or ""
+
+        detail: Dict[str, Any] = {"url": u}
+        if eff_hdrs:
+            detail["headers"] = eff_hdrs
+        if eff_ua:
+            detail["user_agent"] = eff_ua
+        if eff_lic_key:
+            detail["license_key"] = eff_lic_key
+        if eff_lic_type:
+            detail["license_type"] = eff_lic_type
 
         item: Dict[str, Any] = {
             "id": cid,
@@ -675,12 +665,20 @@ def build_playlist(
             "logo": logo,
             "cat": ch["category"],
             "category": ch["category"],
-            "stream": working_tracks[0],
-            "stream_url": working_tracks[0],
-            "tracks": working_tracks,
-            "track_details": working_details,
+            "stream": u,
+            "stream_url": u,
+            "tracks": [u],
+            "track_details": [detail],
             "updated_at": now_iso,
         }
+        if ch.get("tvg_id"):
+            item["tvg_id"] = ch["tvg_id"]
+        if ch.get("tvg_name"):
+            item["tvg_name"] = ch["tvg_name"]
+        if ch.get("tvg_country"):
+            item["tvg_country"] = ch["tvg_country"]
+        if ch.get("tvg_language"):
+            item["tvg_language"] = ch["tvg_language"]
         if eff_lic_key:
             item["license_key"] = eff_lic_key
         if eff_lic_type:
@@ -691,7 +689,7 @@ def build_playlist(
             item["headers"] = eff_hdrs
         final_channels.append(item)
 
-    # Render clean #EXTM3U output
+    # Render clean #EXTM3U output preserving exact playlist structure & order
     bd_tz = datetime.timezone(datetime.timedelta(hours=6), name="BST")
     gen_time = datetime.datetime.now(bd_tz).strftime("%A ; %B %d ; %Y at %I:%M:%S %p BST")
     display_name = PLAYLIST_DISPLAY_NAMES.get(playlist_type, f"{playlist_type} - Playlist")
@@ -700,9 +698,12 @@ def build_playlist(
         "#ℹ️ Playlist Information",
         "#📺 Website Name: Biostar TV World",
         f"#📺 Playlist Name: {display_name}",
+        "#🌐 Live TV Website: https://biostartvworld.xyz",
         "#👨‍💻 Developer: MD. Shinha Sarder",
-        f"#⏰ Generated By Python Engine: {gen_time}",
+        "#✈️ Telegram Group: t.me/biostartvworld24",
+        f"#⏰ Latest Playlist Updated & Generated Time: {gen_time}",
         f"#📊 Total Channels: {len(final_channels)}",
+        "#📢 NB: Do not copy playlist url because these playlist url & token number will be auto updated",
         "",
         "#EXTM3U",
         "",
@@ -711,26 +712,37 @@ def build_playlist(
     for ch in final_channels:
         safe_logo = str(ch["logo"]).replace('"', "'")
         safe_cat = str(ch["category"]).replace('"', "'")
-        for td in ch.get("track_details") or [{"url": ch["stream"]}]:
-            m3u_lines.append(f'#EXTINF:-1 tvg-logo="{safe_logo}" group-title="{safe_cat}",{ch["name"]}')
-            lic_key = td.get("license_key") or ch.get("license_key")
-            lic_type = td.get("license_type") or ch.get("license_type")
-            ua = td.get("user_agent") or ch.get("user_agent")
-            hdrs = td.get("headers") or ch.get("headers") or {}
-            if lic_key:
-                m3u_lines.append(f'#KODIPROP:inputstream.adaptive.license_key={lic_key}')
-            if lic_type:
-                m3u_lines.append(f'#KODIPROP:inputstream.adaptive.license_type={lic_type}')
-            if ua:
-                m3u_lines.append(f'#EXTVLCOPT:http-user-agent={ua}')
-            if hdrs.get("Referer"):
-                m3u_lines.append(f'#EXTVLCOPT:http-referrer={hdrs["Referer"]}')
-            if hdrs.get("Origin"):
-                m3u_lines.append(f'#EXTVLCOPT:http-origin={hdrs["Origin"]}')
-            extra_http = {k: v for k, v in hdrs.items() if k not in ("Referer", "Origin")}
-            if extra_http:
-                m3u_lines.append(f'#EXTHTTP:{json.dumps(extra_http, separators=(",", ":"))}')
-            m3u_lines.append(td["url"])
+        attrs = [f'#EXTINF:-1']
+        if ch.get("tvg_id"):
+            attrs.append(f'tvg-id="{str(ch["tvg_id"]).replace(chr(34), chr(39))}"')
+        if ch.get("tvg_name"):
+            attrs.append(f'tvg-name="{str(ch["tvg_name"]).replace(chr(34), chr(39))}"')
+        if ch.get("tvg_country"):
+            attrs.append(f'tvg-country="{str(ch["tvg_country"]).replace(chr(34), chr(39))}"')
+        if ch.get("tvg_language"):
+            attrs.append(f'tvg-language="{str(ch["tvg_language"]).replace(chr(34), chr(39))}"')
+        attrs.append(f'tvg-logo="{safe_logo}"')
+        attrs.append(f'group-title="{safe_cat}"')
+        m3u_lines.append(f'{" ".join(attrs)},{ch["name"]}')
+
+        lic_key = ch.get("license_key")
+        lic_type = ch.get("license_type")
+        ua = ch.get("user_agent")
+        hdrs = ch.get("headers") or {}
+        if lic_key:
+            m3u_lines.append(f'#KODIPROP:inputstream.adaptive.license_key={lic_key}')
+        if lic_type:
+            m3u_lines.append(f'#KODIPROP:inputstream.adaptive.license_type={lic_type}')
+        if ua:
+            m3u_lines.append(f'#EXTVLCOPT:http-user-agent={ua}')
+        if hdrs.get("Referer"):
+            m3u_lines.append(f'#EXTVLCOPT:http-referrer={hdrs["Referer"]}')
+        if hdrs.get("Origin"):
+            m3u_lines.append(f'#EXTVLCOPT:http-origin={hdrs["Origin"]}')
+        extra_http = {k: v for k, v in hdrs.items() if k not in ("Referer", "Origin")}
+        if extra_http:
+            m3u_lines.append(f'#EXTHTTP:{json.dumps(extra_http, separators=(",", ":"))}')
+        m3u_lines.append(ch["stream"])
 
     m3u_text = "\n".join(m3u_lines) + "\n"
     return {
@@ -763,21 +775,16 @@ def generate_all(
     root_dir: Path = ROOT_DIR,
     groups: Optional[List[str]] = None,
     verify: bool = False,
-    write_files: bool = True,
-) -> Dict[str, int]:
+    write_files: bool = False,
+) -> Dict[str, Any]:
     settings = load_settings(root_dir)
-    public_dir = root_dir / "public"
-    data_dir = public_dir / "data"
-    if write_files:
-        public_dir.mkdir(parents=True, exist_ok=True)
-        data_dir.mkdir(parents=True, exist_ok=True)
-        sync_static_site_files(root_dir)
+    sync_static_site_files(root_dir)
 
     target_groups = groups if groups else GENERATION_ORDER
     local_m3u_cache: Dict[str, str] = {}
     summary: Dict[str, int] = {}
+    results: Dict[str, Dict[str, Any]] = {}
 
-    # Ensure dependencies of biostartvworld are generated first
     ordered_targets = [g for g in GENERATION_ORDER if g in target_groups] + [
         g for g in target_groups if g not in GENERATION_ORDER
     ]
@@ -790,32 +797,44 @@ def generate_all(
             local_m3u_cache=local_m3u_cache,
             root_dir=root_dir,
             verify=verify,
+            settings=settings,
         )
         local_m3u_cache[g] = result["m3u"]
         summary[g] = result["count"]
+        results[g] = result
 
-        if write_files and result["count"] > 0:
-            (public_dir / f"{g}.m3u").write_text(result["m3u"], encoding="utf-8")
-            (data_dir / f"{g}.json").write_text(
-                json.dumps(result["json"], ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
-        elif write_files and not (public_dir / f"{g}.m3u").exists():
-            # Create empty valid file only if no prior cached file exists
-            (public_dir / f"{g}.m3u").write_text(result["m3u"], encoding="utf-8")
-            (data_dir / f"{g}.json").write_text("[]", encoding="utf-8")
-
-    return summary
+    return {"summary": summary, "results": results}
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Generate M3U & JSON playlists for Biostar TV World.")
+    parser = argparse.ArgumentParser(description="Generate live M3U & JSON playlists dynamically for Biostar TV World.")
     parser.add_argument("--group", "-g", action="append", help="Specific playlist group(s) to generate")
-    parser.add_argument("--verify", action="store_true", help="Probe stream URLs before writing")
+    parser.add_argument("--verify", action="store_true", help="Probe stream URLs")
+    parser.add_argument("--sync-only", action="store_true", help="Only sync static HTML/JS/CSS files to public/")
+    parser.add_argument("--format", "-f", choices=["m3u", "json", "bundle", "summary"], default="summary", help="Output format")
+    parser.add_argument("--stdout", action="store_true", help="Print playlist output to stdout")
     args = parser.parse_args()
 
-    summary = generate_all(root_dir=ROOT_DIR, groups=args.group, verify=args.verify, write_files=True)
-    print(json.dumps({"success": True, "generated": summary}, indent=2))
+    if args.sync_only:
+        sync_static_site_files(ROOT_DIR)
+        print(json.dumps({"success": True, "synced": True}))
+        return 0
+
+    data = generate_all(root_dir=ROOT_DIR, groups=args.group, verify=args.verify, write_files=False)
+    if args.stdout and args.group and len(args.group) == 1:
+        res = data["results"].get(args.group[0])
+        if res:
+            if args.format == "m3u":
+                sys.stdout.write(res["m3u"])
+                return 0
+            if args.format == "json":
+                sys.stdout.write(json.dumps(res["json"], ensure_ascii=False))
+                return 0
+            if args.format == "bundle":
+                sys.stdout.write(json.dumps({"m3u": res["m3u"], "json": res["json"]}, ensure_ascii=False))
+                return 0
+
+    print(json.dumps({"success": True, "generated": data["summary"]}, indent=2))
     return 0
 
 

@@ -2,16 +2,51 @@ import type { Metadata } from "next";
 import "@/style.css";
 
 export const metadata: Metadata = {
-  title: "Biostar TV World",
-  description: "Stream live TV channels online for free in HD.",
+  metadataBase: new URL("https://biostartvworld.xyz"),
+  title: "Biostar TV World — Watch Live TV & Sports Free HD",
+  description:
+    "Watch free HD live TV, sports, news, cricket, football, and entertainment channels online on mobile and PC at Biostar TV World.",
+  keywords: [
+    "Biostar TV World",
+    "biostartvworld.xyz",
+    "live tv",
+    "free live tv",
+    "hd live streaming",
+    "sports live",
+    "cricket live",
+    "iptv",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
   openGraph: {
-    title: "Biostar TV World",
-    description: "Stream live TV channels online for free in HD.",
+    title: "Biostar TV World — Watch Live TV & Sports Free HD",
+    description:
+      "Watch free HD live TV, sports, news, cricket, football, and entertainment channels online on mobile and PC at Biostar TV World.",
+    url: "https://biostartvworld.xyz/",
+    siteName: "Biostar TV World",
     type: "website",
+    images: [
+      {
+        url: "/images/logo.png",
+        alt: "Biostar TV World Logo",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Biostar TV World — Watch Live TV & Sports Free HD",
+    description:
+      "Watch free HD live TV, sports, news, cricket, football, and entertainment channels online on mobile and PC at Biostar TV World.",
+    images: ["/images/logo.png"],
   },
   icons: {
-    icon: "/public/images/favicon.png",
-    apple: "/public/images/logo.png",
+    icon: "/images/favicon.png",
+    apple: "/images/logo.png",
   },
 };
 
@@ -33,7 +68,7 @@ export default function RootLayout({
           rel="stylesheet"
           href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
         />
-        <script src="https://jwpsrv.com/library/XpMfzFwiEeOfZhIxOQfUww.js" />
+        <script async src="https://jwpsrv.com/library/XpMfzFwiEeOfZhIxOQfUww.js" />
       </head>
       <body>{children}</body>
     </html>

@@ -7,10 +7,11 @@
   "notice_text": "For the best experience, latest updates, and support, please join our official Telegram channel.",
   "notice_enabled": true,
   "seo": {
-    "meta_title": "Biostar TV World - Watch Free Live TV & Sports Streaming HD",
-    "meta_description": "Watch live television channels, sports matches, news and movies in HD online for free on Biostar TV World.",
-    "meta_keywords": "live tv, toffee, sports live, bdix tv, cricket live, live football, free streaming",
-    "og_image": "/public/images/logo.png"
+    "meta_title": "Biostar TV World — Watch Live TV & Sports Free HD",
+    "meta_description": "Watch free HD live TV, sports, news, cricket, football, and entertainment channels online on mobile and PC at Biostar TV World.",
+    "meta_keywords": "Biostar TV World, biostartvworld.xyz, live tv, toffee, akash go, ayna ott, sports live, bdix tv, cricket live, live football, free streaming",
+    "og_image": "https://biostartvworld.xyz/images/logo.png",
+    "site_url": "https://biostartvworld.xyz"
   },
   "playlists": {
     "biostartvworld": [

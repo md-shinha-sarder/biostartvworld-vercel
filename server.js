@@ -4,9 +4,25 @@ import { fileURLToPath } from 'url';
 import { Readable } from 'stream';
 import crypto from 'crypto';
 import fs from 'fs';
-import { exec } from 'child_process';
+import { exec, execFile } from 'child_process';
+import { promisify } from 'util';
 import next from 'next';
-import { RUNNERS as functionRunners, parseAndMergeM3u as functionsParseAndMergeM3u } from './functions/api/channels-list.js';
+import { generateVerifiedPlaylist, loadPlaylistUrlsFromSettings } from './lib/playlist-service.mjs';
+
+const VALID_PLAYLIST_TYPES = new Set([
+  'biostartvworld',
+  'akashgo',
+  'aynaott',
+  'iptv',
+  'toffee',
+  'sports',
+  'sports-live',
+  'ind',
+  'roarzone',
+  'akashgolive',
+]);
+
+const execFileAsync = promisify(execFile);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -589,10 +605,11 @@ app.post('/api/admin/playlists', async (req, res) => {
     settings.playlists[targetGroup] = list;
     fs.writeFileSync(localSettingsPath, JSON.stringify(settings, null, 2), 'utf8');
     
-    // Invalidate memory cache so next request fetches fresh data
+    // Invalidate memory cache and trigger Python regeneration so next request gets fresh data
     if (cache[targetGroup]) {
       cache[targetGroup].lastGenTime = null;
     }
+    refreshPythonPlaylist(targetGroup);
 
     return res.json({ success: true, playlists: settings.playlists });
   } catch (err) {
@@ -654,37 +671,15 @@ app.get('/api/channels-list', async (req, res) => {
       ? 'akashgo'
       : ((rawType === 'aynaott' || rawType === 'ayna')
         ? 'aynaott'
-        : (functionRunners[rawType] ? rawType : 'biostartvworld'));
+        : (VALID_PLAYLIST_TYPES.has(rawType) ? rawType : 'biostartvworld'));
 
-    let configuredPlaylists = {};
-    const localSettingsPath = path.join(__dirname, 'public', 'data', 'settings.json');
-    if (fs.existsSync(localSettingsPath)) {
-      try {
-        const s = JSON.parse(fs.readFileSync(localSettingsPath, 'utf8'));
-        if (s.playlists) configuredPlaylists = s.playlists;
-      } catch (e) {}
-    }
-
-    const configured = configuredPlaylists[playlistName];
-    const urls = Array.isArray(configured) ? configured : [];
     const bypassCache = req.query.refresh === '1' || req.query.nocache === '1';
-    if (!bypassCache) {
-      const pyJsonPath = path.join(__dirname, 'public', 'data', `${playlistName}.json`);
-      if (fs.existsSync(pyJsonPath)) {
-        try {
-          const parsed = JSON.parse(fs.readFileSync(pyJsonPath, 'utf8'));
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return res.json(parsed);
-          }
-        } catch (e) {}
-      }
-    }
     if (bypassCache && cache[playlistName]) {
       cache[playlistName].lastGenTime = null;
     }
 
-    const data = await getPlaylist(playlistName, urls, origin);
-    return res.json(data.json);
+    const data = await getPlaylist(playlistName, getConfiguredUrls(playlistName, []), origin);
+    return res.json(data.json || []);
   } catch (err) {
     return res.status(500).json({ error: err.message });
   }
@@ -1289,7 +1284,7 @@ app.all([
 });
 
 const cache = {};
-for (const key of Object.keys(functionRunners)) {
+for (const key of VALID_PLAYLIST_TYPES) {
   cache[key] = {
     channels: [],
     lastGenTime: null,
@@ -1574,42 +1569,48 @@ function normalizeChannelName(name) {
 }
 
 async function fetchAndGenerate(type, urls, origin) {
-  const runner = functionRunners[type] || functionRunners.biostartvworld;
-  const customUrls = Array.isArray(urls)
-    ? urls.filter(u => typeof u === 'string' && u.trim() && !u.includes('biostartvworld.pages.dev'))
-    : [];
-
+  const targetType = VALID_PLAYLIST_TYPES.has(type) ? type : 'biostartvworld';
   let m3uContent = '';
+  let jsonContent = [];
+
   try {
-    const fnRes = await runner({
-      request: new Request(`${origin}/${type}.m3u`, {
-        method: 'GET',
-        headers: { 'User-Agent': 'BiostarTVServer/1.0' }
-      }),
-      env: { CUSTOM_URLS: customUrls }
-    });
-    if (fnRes && fnRes.ok) {
-      m3uContent = await fnRes.text();
+    const pyResult = await refreshPythonPlaylist(targetType);
+    if (pyResult && pyResult.m3u && Array.isArray(pyResult.json) && pyResult.json.length > 0) {
+      m3uContent = pyResult.m3u;
+      jsonContent = pyResult.json;
     }
   } catch (err) {
-    console.error(`[Functions Runner Error] Failed running ${type}.m3u.js:`, err);
+    console.error(`[Python Generator Error] (${targetType}):`, err?.message || err);
   }
 
-  if (!m3uContent || !m3uContent.trim()) {
-    console.warn(`[Generator Warning] Runner for ${type} returned empty M3U. Keeping existing cache.`);
-    return;
+  if ((!m3uContent || !jsonContent.length) && typeof generateVerifiedPlaylist === 'function') {
+    try {
+      const configuredUrls = Array.isArray(urls) && urls.length > 0
+        ? urls
+        : loadPlaylistUrlsFromSettings(__dirname, targetType);
+      const resolvedUrls = configuredUrls.map((u) =>
+        typeof u === 'string' && u.startsWith('local:///')
+          ? `${origin}/${u.slice('local:///'.length).replace(/^\/+/, '')}`
+          : u
+      );
+      const fallbackResult = await generateVerifiedPlaylist(targetType, resolvedUrls, origin);
+      if (fallbackResult && Array.isArray(fallbackResult.json) && fallbackResult.json.length > 0) {
+        m3uContent = fallbackResult.m3u || m3uContent;
+        jsonContent = fallbackResult.json;
+      }
+    } catch (err) {
+      console.error(`[Fallback Generator Error] (${targetType}):`, err);
+    }
   }
 
-  const jsonContent = functionsParseAndMergeM3u(m3uContent, origin, type);
   if (!Array.isArray(jsonContent) || jsonContent.length === 0) {
-    console.warn(`[Generator Warning] Generation for type ${type} returned 0 channels. Keeping existing cache.`);
+    console.warn(`[Generator Warning] Generation for type ${targetType} returned 0 channels. Keeping existing cache.`);
     return;
   }
 
-  const genDate = new Date();
-  cache[type] = {
+  cache[targetType] = {
     channels: [],
-    lastGenTime: genDate,
+    lastGenTime: new Date(),
     m3u: m3uContent,
     json: jsonContent
   };
@@ -1653,47 +1654,124 @@ function getConfiguredUrls(type, fallbackUrls = []) {
   return fallbackUrls;
 }
 
-app.get(["/akash_live_clean.m3u", "/akash_live.m3u", "/akash_clean.m3u"], async (req, res) => {
-  try {
-    const targetUrl = "https://raw.githubusercontent.com/srhady/Hady/refs/heads/main/akash_live.m3u";
-    const resp = await fetch(targetUrl, {
-      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
-      signal: AbortSignal.timeout(15000)
-    });
-    if (!resp.ok) {
-      return res.status(resp.status).send("#EXTM3U\n# Error fetching akash_live.m3u");
-    }
-    const rawM3u = await resp.text();
-    const cleanedM3u = cleanM3uContent(rawM3u);
-    res.header("Content-Type", "text/plain; charset=utf-8");
-    res.header("Cache-Control", "no-store");
-    res.header("Access-Control-Allow-Origin", "*");
-    return res.send(cleanedM3u);
-  } catch (err) {
-    return res.status(500).send(`#EXTM3U\n# Error: ${err.message}`);
+const PY_PLAYLIST_TTL = 5 * 60 * 1000;
+const pyRefreshPromises = new Map();
+
+function refreshPythonPlaylist(targetType) {
+  const key = targetType || 'biostartvworld';
+  if (pyRefreshPromises.has(key)) {
+    return pyRefreshPromises.get(key);
   }
-});
+  const scriptPath = path.join(__dirname, 'scripts', 'generate_playlists.py');
+  const p = execFileAsync('python3', [scriptPath, '--group', key, '--format', 'bundle', '--stdout'], {
+    cwd: __dirname,
+    timeout: 25000,
+    maxBuffer: 25 * 1024 * 1024,
+  })
+    .then(({ stdout }) => {
+      const parsed = JSON.parse(stdout);
+      if (parsed && parsed.m3u && Array.isArray(parsed.json)) {
+        cache[key] = {
+          channels: [],
+          lastGenTime: new Date(),
+          m3u: parsed.m3u,
+          json: parsed.json,
+        };
+        return parsed;
+      }
+      return null;
+    })
+    .catch((err) => {
+      console.error(`[Python Playlist Refresh Error] (${key}):`, err?.message || err);
+      return null;
+    })
+    .finally(() => {
+      pyRefreshPromises.delete(key);
+    });
+  pyRefreshPromises.set(key, p);
+  return p;
+}
+
+const serveInlineCProxy = async (req, res) => {
+  const playTarget = String(req.query.c || '');
+  const extension = String(req.query.ext || '').toLowerCase();
+  const realUrl = decodeB64(playTarget);
+  if (!realUrl || !/^https?:\/\//i.test(realUrl)) {
+    return res.status(400).send("Invalid link format");
+  }
+  try {
+    const targetOrigin = new URL(realUrl).origin;
+    const streamResponse = await fetch(realUrl, {
+      headers: {
+        "User-Agent": "VLC/3.0.16 LibVLC/3.0.16",
+        "Accept": "*/*",
+        "Referer": targetOrigin
+      },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (!streamResponse.ok) {
+      return res.redirect(302, realUrl);
+    }
+    const contentType = streamResponse.headers.get("content-type") || "";
+    const isM3u8 = contentType.toLowerCase().includes("mpegurl") || realUrl.includes(".m3u8") || extension === '.m3u8';
+    if (isM3u8) {
+      const m3u8Content = await streamResponse.text();
+      const finalUrl = streamResponse.url || realUrl;
+      const baseUrl = finalUrl.substring(0, finalUrl.lastIndexOf('/') + 1);
+      const finalOrigin = new URL(finalUrl).origin;
+      const origin = getRequestOrigin(req);
+      const selfPath = `${origin}${req.path}`;
+      const fixedM3u8 = m3u8Content.split('\n').map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return trimmed.replace(/URI="([^"]+)"/g, (_m, p1) => {
+            const absUrl = p1.startsWith('http') ? p1 : (p1.startsWith('/') ? finalOrigin + p1 : baseUrl + p1);
+            return `URI="${selfPath}?c=${encodeB64(absUrl)}&ext=.key"`;
+          });
+        }
+        const absUrl = trimmed.startsWith('http') ? trimmed : (trimmed.startsWith('/') ? finalOrigin + trimmed : baseUrl + trimmed);
+        const ext = absUrl.includes('.m3u8') ? '.m3u8' : '.ts';
+        return `${selfPath}?c=${encodeB64(absUrl)}&ext=${ext}`;
+      }).join('\n');
+      res.header("Content-Type", "application/vnd.apple.mpegurl");
+      res.header("Access-Control-Allow-Origin", "*");
+      res.header("Cache-Control", "no-store");
+      return res.send(fixedM3u8);
+    }
+    res.header("Content-Type", contentType || "video/MP2T");
+    res.header("Access-Control-Allow-Origin", "*");
+    res.header("Cache-Control", "public, max-age=3600");
+    if (streamResponse.body) {
+      const nodeStream = Readable.fromWeb(streamResponse.body);
+      return nodeStream.pipe(res);
+    }
+    return res.end();
+  } catch (e) {
+    return res.redirect(302, realUrl);
+  }
+};
 
 const servePythonOrFallbackM3u = async (req, res, targetType) => {
-  const bypassCache = req.query.refresh === '1' || req.query.nocache === '1';
-  if (!bypassCache) {
-    const pyM3uPath = path.join(__dirname, 'public', `${targetType}.m3u`);
-    if (fs.existsSync(pyM3uPath)) {
-      res.header("Content-Type", "text/plain; charset=utf-8");
-      res.header("Cache-Control", "no-store");
-      res.header("Access-Control-Allow-Origin", "*");
-      return res.sendFile(pyM3uPath);
-    }
+  if (req.query.c) {
+    return serveInlineCProxy(req, res);
   }
+  const bypassCache = req.query.refresh === '1' || req.query.nocache === '1';
+  if (bypassCache && cache[targetType]) {
+    cache[targetType].lastGenTime = null;
+  }
+
   const origin = getRequestOrigin(req);
   const data = await getPlaylist(targetType, getConfiguredUrls(targetType, []), origin);
   res.header("Content-Type", "text/plain; charset=utf-8");
-  res.header("Cache-Control", "no-store");
+  res.header("Cache-Control", bypassCache ? "no-store" : "public, max-age=0, s-maxage=300, stale-while-revalidate=600");
   res.header("Access-Control-Allow-Origin", "*");
-  return res.send(data.m3u);
+  return res.send(data.m3u || "#EXTM3U\n");
 };
 
-app.get(["/akashgo.m3u", "/akashgo/akashgo.m3u"], async (req, res) => servePythonOrFallbackM3u(req, res, "akashgo"));
+app.get(["/akash_live_clean.m3u", "/akash_live.m3u", "/akashgolive.m3u"], async (req, res) => servePythonOrFallbackM3u(req, res, "akashgolive"));
+
+app.get(["/akashgo.m3u", "/akashgo/akashgo.m3u", "/akash_clean.m3u"], async (req, res) => servePythonOrFallbackM3u(req, res, "akashgo"));
 
 app.get(["/aynaott.m3u", "/ayna/aynaott.m3u"], async (req, res) => servePythonOrFallbackM3u(req, res, "aynaott"));
 
@@ -1703,27 +1781,46 @@ app.get("/iptv.m3u", async (req, res) => servePythonOrFallbackM3u(req, res, "ipt
 
 app.get("/*.m3u", async (req, res) => {
   const requestedName = req.path.replace(/^\//, '').replace(/\.m3u$/i, '').toLowerCase();
-  const targetType = functionRunners[requestedName] ? requestedName : "biostartvworld";
+  const targetType = VALID_PLAYLIST_TYPES.has(requestedName) ? requestedName : "biostartvworld";
   return servePythonOrFallbackM3u(req, res, targetType);
 });
 
 app.get("/api/py_playlist", async (req, res) => {
+  if (req.query.action === "site-settings") {
+    const reqType = String(req.query.type || (req.get('referer')?.includes('/akashgo') ? 'akashgo' : (req.get('referer')?.includes('/ayna') ? 'ayna' : 'default')));
+    if (reqType === 'akashgo') {
+      return res.json({ site_name: "AKASH GO", logo_url: "/akashgo/icon.png", watermark_url: "", telegram_url: "https://t.me/biostartvworld24" });
+    }
+    if (reqType === 'ayna') {
+      return res.json({ site_name: "Ayna", logo_url: "/public/images/ayna_logo.svg", watermark_url: "/public/images/ayna_logo.svg", telegram_url: "https://t.me/biostartvworld24" });
+    }
+    const localSettingsPath = path.join(__dirname, 'public', 'data', 'settings.json');
+    if (fs.existsSync(localSettingsPath)) {
+      try {
+        return res.json(JSON.parse(fs.readFileSync(localSettingsPath, 'utf8')));
+      } catch (e) {}
+    }
+  }
+  if (req.query.c) {
+    return serveInlineCProxy(req, res);
+  }
   const rawType = String(req.query.type || "biostartvworld").toLowerCase().trim();
   const targetType = (rawType === "akash" || rawType === "akashgo")
     ? "akashgo"
     : ((rawType === "ayna" || rawType === "aynaott")
       ? "aynaott"
-      : (functionRunners[rawType] ? rawType : "biostartvworld"));
+      : (VALID_PLAYLIST_TYPES.has(rawType) ? rawType : "biostartvworld"));
   const fmt = String(req.query.format || "m3u").toLowerCase().trim();
+  const bypassCache = req.query.refresh === '1' || req.query.nocache === '1';
+
   if (fmt === "json") {
-    const pyJsonPath = path.join(__dirname, "public", "data", `${targetType}.json`);
-    if (fs.existsSync(pyJsonPath)) {
-      res.header("Content-Type", "application/json; charset=utf-8");
-      res.header("Access-Control-Allow-Origin", "*");
-      return res.sendFile(pyJsonPath);
+    if (bypassCache && cache[targetType]) {
+      cache[targetType].lastGenTime = null;
     }
     const data = await getPlaylist(targetType, getConfiguredUrls(targetType, []), getRequestOrigin(req));
-    return res.json(data.json);
+    res.header("Cache-Control", bypassCache ? "no-store" : "public, max-age=0, s-maxage=300, stale-while-revalidate=600");
+    res.header("Access-Control-Allow-Origin", "*");
+    return res.json(data.json || []);
   }
   return servePythonOrFallbackM3u(req, res, targetType);
 });
@@ -1740,6 +1837,25 @@ app.get("/style.css", (req, res) => {
   res.setHeader("Pragma", "no-cache");
   res.setHeader("Expires", "0");
   res.sendFile(path.join(__dirname, "style.css"));
+});
+
+app.get(["/akashgo", "/akashgo/", "/akashgo/index.html"], (req, res) => {
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.sendFile(path.join(__dirname, "akashgo", "index.html"));
+});
+
+app.get(["/ayna", "/ayna/", "/ayna/index.html"], (req, res) => {
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.sendFile(path.join(__dirname, "ayna", "index.html"));
+});
+
+app.get(["/admin", "/admin/*"], (req, res) => {
+  return handleNext(req, res);
+});
+
+app.get("/", (req, res) => {
+  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  res.sendFile(path.join(__dirname, "index.html"));
 });
 
 app.use("/public", express.static(path.join(__dirname, "public")));
@@ -1763,25 +1879,6 @@ app.get("/favicon.ico", (req, res) => {
 
 app.get("/logo.jpg", (req, res) => {
   res.sendFile(path.join(__dirname, "logo.jpg"));
-});
-
-app.get(["/akashgo", "/akashgo/", "/akashgo/index.html"], (req, res) => {
-  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  res.sendFile(path.join(__dirname, "akashgo", "index.html"));
-});
-
-app.get(["/ayna", "/ayna/", "/ayna/index.html"], (req, res) => {
-  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  res.sendFile(path.join(__dirname, "ayna", "index.html"));
-});
-
-app.get(["/admin", "/admin/*"], (req, res) => {
-  return handleNext(req, res);
-});
-
-app.get("/", (req, res) => {
-  res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  res.sendFile(path.join(__dirname, "index.html"));
 });
 
 app.all("*", (req, res) => {

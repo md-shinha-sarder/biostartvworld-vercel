@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import fs from "fs";
+import { execFile } from "child_process";
+import { promisify } from "util";
 import path from "path";
-import os from "os";
 import { generateVerifiedPlaylist, loadPlaylistUrlsFromSettings } from "@/lib/playlist-service.mjs";
+
+const execFileAsync = promisify(execFile);
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -21,34 +23,15 @@ const VALID_TYPES = new Set([
   "akashgolive",
 ]);
 
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const memoryCache = new Map<string, { ts: number; data: any[] }>();
+
 function normalizeType(raw: string): string {
   const t = (raw || "biostartvworld").toLowerCase().trim();
   if (t === "akash" || t === "akashgo") return "akashgo";
   if (t === "ayna" || t === "aynaott") return "aynaott";
   if (VALID_TYPES.has(t)) return t;
   return "biostartvworld";
-}
-
-function getChannelsData(type: string) {
-  const fileName = `${type}.json`;
-  const candidates = [
-    path.join(os.tmpdir(), "biostartvworld", fileName),
-    path.join(process.cwd(), "public", "data", fileName),
-    path.join(process.cwd(), fileName),
-  ];
-
-  for (const filePath of candidates) {
-    if (fs.existsSync(filePath)) {
-      try {
-        const data = JSON.parse(fs.readFileSync(filePath, "utf-8"));
-        if (Array.isArray(data) && data.length > 0) {
-          return data;
-        }
-      } catch {}
-    }
-  }
-
-  return [];
 }
 
 export async function GET(request: NextRequest) {
@@ -60,11 +43,42 @@ export async function GET(request: NextRequest) {
   const type = normalizeType(rawType);
   const refresh = searchParams.get("refresh") === "1" || searchParams.get("nocache") === "1";
 
-  let channels = refresh ? [] : getChannelsData(type);
+  const now = Date.now();
+  const cached = !refresh ? memoryCache.get(type) : null;
+  if (cached && now - cached.ts < CACHE_TTL_MS && cached.data.length > 0) {
+    return NextResponse.json(cached.data, {
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+        "Cache-Control": "public, max-age=0, s-maxage=300, stale-while-revalidate=600",
+      },
+    });
+  }
+
+  let channels: any[] = [];
+  const rootDir = process.cwd();
+
+  try {
+    const scriptPath = path.join(rootDir, "scripts", "generate_playlists.py");
+    const { stdout } = await execFileAsync(
+      "python3",
+      [scriptPath, "--group", type, "--format", "json", "--stdout"],
+      {
+        cwd: rootDir,
+        timeout: 25000,
+        maxBuffer: 25 * 1024 * 1024,
+      }
+    );
+    const parsed = JSON.parse(stdout);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      channels = parsed;
+    }
+  } catch {
+    // Fallback to JS playlist parser if python3 is unavailable in the Node runtime
+  }
 
   if (!channels.length) {
     try {
-      const rootDir = process.cwd();
       const urls = loadPlaylistUrlsFromSettings(rootDir, type).map((u: string) =>
         u.startsWith("local:///")
           ? `${request.nextUrl.origin}/${u.slice("local:///".length).replace(/^\/+/, "")}`
@@ -73,8 +87,12 @@ export async function GET(request: NextRequest) {
       const result = await generateVerifiedPlaylist(type, urls, request.nextUrl.origin);
       channels = Array.isArray(result?.json) ? result.json : [];
     } catch {
-      channels = getChannelsData(type);
+      channels = cached?.data || [];
     }
+  }
+
+  if (channels.length > 0) {
+    memoryCache.set(type, { ts: now, data: channels });
   }
 
   return NextResponse.json(channels, {

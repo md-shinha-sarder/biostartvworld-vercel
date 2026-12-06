@@ -4,44 +4,80 @@
         xsi:schemaLocation="http://www.sitemaps.org/schemas/sitemap/0.9
         http://www.sitemaps.org/schemas/sitemap/0.9/sitemap.xsd">
   <url>
-    <loc>https://biostartvworld.pages.dev/</loc>
-    <lastmod>2026-11-27T00:00:00+06:00</lastmod>
+    <loc>https://biostartvworld.xyz/</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
     <changefreq>hourly</changefreq>
     <priority>1.00</priority>
   </url>
   <url>
-    <loc>https://biostartvworld.pages.dev/akashgo</loc>
-    <lastmod>2026-11-27T00:00:00+06:00</lastmod>
+    <loc>https://biostartvworld.xyz/akashgo</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
     <changefreq>hourly</changefreq>
     <priority>0.90</priority>
   </url>
   <url>
-    <loc>https://biostartvworld.pages.dev/ayna</loc>
-    <lastmod>2026-11-27T00:00:00+06:00</lastmod>
+    <loc>https://biostartvworld.xyz/ayna</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
     <changefreq>hourly</changefreq>
     <priority>0.90</priority>
   </url>
   <url>
-    <loc>https://biostartvworld.pages.dev/biostartvworld.m3u</loc>
-    <lastmod>2026-11-27T00:00:00+06:00</lastmod>
+    <loc>https://biostartvworld.xyz/biostartvworld.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
     <changefreq>hourly</changefreq>
     <priority>0.80</priority>
   </url>
   <url>
-    <loc>https://biostartvworld.pages.dev/akashgo.m3u</loc>
-    <lastmod>2026-11-27T00:00:00+06:00</lastmod>
+    <loc>https://biostartvworld.xyz/akashgo.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
     <changefreq>hourly</changefreq>
     <priority>0.80</priority>
   </url>
   <url>
-    <loc>https://biostartvworld.pages.dev/aynaott.m3u</loc>
-    <lastmod>2026-11-27T00:00:00+06:00</lastmod>
+    <loc>https://biostartvworld.xyz/akashgolive.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
     <changefreq>hourly</changefreq>
     <priority>0.80</priority>
   </url>
   <url>
-    <loc>https://biostartvworld.pages.dev/iptv.m3u</loc>
-    <lastmod>2026-11-27T00:00:00+06:00</lastmod>
+    <loc>https://biostartvworld.xyz/aynaott.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://biostartvworld.xyz/toffee.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://biostartvworld.xyz/sports-live.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://biostartvworld.xyz/sports.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://biostartvworld.xyz/iptv.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://biostartvworld.xyz/ind.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
+    <changefreq>hourly</changefreq>
+    <priority>0.80</priority>
+  </url>
+  <url>
+    <loc>https://biostartvworld.xyz/roarzone.m3u</loc>
+    <lastmod>2026-12-06T00:00:00+06:00</lastmod>
     <changefreq>hourly</changefreq>
     <priority>0.80</priority>
   </url>

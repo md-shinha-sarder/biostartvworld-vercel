@@ -41,24 +41,64 @@ const nextConfig = {
           destination: "/images/favicon.png",
         },
         {
-          source: "/akash_live.m3u",
-          destination: "/akashgolive.m3u",
+          source: "/biostartvworld.m3u",
+          destination: "/api/py_playlist?type=biostartvworld&format=m3u",
         },
         {
-          source: "/akash_live_clean.m3u",
-          destination: "/akashgolive.m3u",
-        },
-        {
-          source: "/akash_clean.m3u",
-          destination: "/akashgo.m3u",
+          source: "/akashgo.m3u",
+          destination: "/api/py_playlist?type=akashgo&format=m3u",
         },
         {
           source: "/akashgo/akashgo.m3u",
-          destination: "/akashgo.m3u",
+          destination: "/api/py_playlist?type=akashgo&format=m3u",
+        },
+        {
+          source: "/akash_clean.m3u",
+          destination: "/api/py_playlist?type=akashgo&format=m3u",
+        },
+        {
+          source: "/akashgolive.m3u",
+          destination: "/api/py_playlist?type=akashgolive&format=m3u",
+        },
+        {
+          source: "/akash_live.m3u",
+          destination: "/api/py_playlist?type=akashgolive&format=m3u",
+        },
+        {
+          source: "/akash_live_clean.m3u",
+          destination: "/api/py_playlist?type=akashgolive&format=m3u",
+        },
+        {
+          source: "/aynaott.m3u",
+          destination: "/api/py_playlist?type=aynaott&format=m3u",
         },
         {
           source: "/ayna/aynaott.m3u",
-          destination: "/aynaott.m3u",
+          destination: "/api/py_playlist?type=aynaott&format=m3u",
+        },
+        {
+          source: "/toffee.m3u",
+          destination: "/api/py_playlist?type=toffee&format=m3u",
+        },
+        {
+          source: "/iptv.m3u",
+          destination: "/api/py_playlist?type=iptv&format=m3u",
+        },
+        {
+          source: "/sports-live.m3u",
+          destination: "/api/py_playlist?type=sports-live&format=m3u",
+        },
+        {
+          source: "/sports.m3u",
+          destination: "/api/py_playlist?type=sports&format=m3u",
+        },
+        {
+          source: "/ind.m3u",
+          destination: "/api/py_playlist?type=ind&format=m3u",
+        },
+        {
+          source: "/roarzone.m3u",
+          destination: "/api/py_playlist?type=roarzone&format=m3u",
         },
       ],
     };

@@ -1,8 +1,0 @@
-/favicon.ico /public/images/favicon.png 200
-/robots.txt /public/robots.txt 200
-/sitemap.xml /public/sitemap.xml 200
-/akash_live.m3u /akashgolive.m3u 302
-/akash_live_clean.m3u /akashgolive.m3u 302
-/akash_clean.m3u /akashgo.m3u 302
-/akashgo/akashgo.m3u /akashgo.m3u 302
-/ayna/aynaott.m3u /aynaott.m3u 302

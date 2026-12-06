@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /api/admin
 
-Sitemap: https://biostartvworld.pages.dev/sitemap.xml
+Sitemap: https://biostartvworld.xyz/sitemap.xml

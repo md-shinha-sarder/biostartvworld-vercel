@@ -687,7 +687,17 @@ function parseClearKeyToKeyMap(keyStr) {
     return map;
 }
 
-function parseM3U(txt) {
+function escapeHtmlAttr(val) {
+    return String(val || "")
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
+function parseM3UList(txt) {
+    const parsedChannels = [];
+    const usedIds = new Set();
     let currentInfo = null;
     let annotations = [];
     preprocessM3u(txt).split(/\r?\n/).forEach(line => {
@@ -708,7 +718,7 @@ function parseM3U(txt) {
                 return;
             }
             const rawSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-            currentInfo = { id: rawSlug || ("ch-" + (channels.length + 1)), hasAsciiSlug: !!rawSlug, name, logo, cat };
+            currentInfo = { id: rawSlug || ("ch-" + (parsedChannels.length + 1)), hasAsciiSlug: !!rawSlug, name, logo, cat };
             annotations = [];
         } else if (line.startsWith("#")) {
             if (currentInfo) annotations.push(line);
@@ -827,44 +837,37 @@ function parseM3U(txt) {
                 ...(license_type ? { license_type } : {})
             };
 
-            const cleanName = currentInfo.name ? currentInfo.name.toLowerCase().trim() : "";
-            const existing = channels.find(x =>
-                (x.name && cleanName && x.name.toLowerCase().trim() === cleanName) ||
-                (currentInfo.hasAsciiSlug && x.id === currentInfo.id)
-            );
-            if (existing) {
-                if (!existing.tracks) existing.tracks = [existing.stream];
-                if (!existing.track_details) existing.track_details = [{ url: existing.stream, headers: existing.headers, user_agent: existing.user_agent, license_key: existing.license_key, license_type: existing.license_type }];
-                if (!existing.tracks.includes(cleanStreamLine)) {
-                    existing.tracks.push(cleanStreamLine);
-                    existing.track_details.push(trackDetail);
-                }
-            } else {
-                const { hasAsciiSlug, ...channelMeta } = currentInfo;
-                let finalId = channelMeta.id;
-                let dupCounter = 1;
-                while (channels.some(x => x.id === finalId)) {
-                    finalId = `${channelMeta.id}-${dupCounter++}`;
-                }
-                channels.push({
-                    ...channelMeta,
-                    id: finalId,
-                    stream: cleanStreamLine,
-                    stream_url: cleanStreamLine,
-                    tracks: [cleanStreamLine],
-                    track_details: [trackDetail],
-                    license_key: cleanLicenseKey || undefined,
-                    license_type: license_type || undefined,
-                    user_agent: user_agent || undefined,
-                    headers: finalHeaders,
-                    annotations: annotations
-                });
+            const { hasAsciiSlug, ...channelMeta } = currentInfo;
+            let finalId = channelMeta.id;
+            let dupCounter = 1;
+            while (usedIds.has(finalId)) {
+                finalId = `${channelMeta.id}-${dupCounter++}`;
             }
+            usedIds.add(finalId);
+            const newCh = {
+                ...channelMeta,
+                id: finalId,
+                stream: cleanStreamLine,
+                stream_url: cleanStreamLine,
+                tracks: [cleanStreamLine],
+                track_details: [trackDetail],
+                license_key: cleanLicenseKey || undefined,
+                license_type: license_type || undefined,
+                user_agent: user_agent || undefined,
+                headers: finalHeaders,
+                annotations: annotations
+            };
+            parsedChannels.push(newCh);
             currentInfo = null;
             annotations = [];
         }
     });
-    enrichChannelBackupTracks(channels);
+    enrichChannelBackupTracks(parsedChannels);
+    return parsedChannels;
+}
+
+function parseM3U(txt) {
+    channels = parseM3UList(txt);
 }
 
 function renderCategory() {
@@ -890,34 +893,45 @@ function renderList(arr) {
         list.innerHTML = "<p style='grid-column: 1 / -1; text-align: center; color: #dc2626; padding: 25px 0; font-weight: 600;'>No channels found.</p>";
         return;
     }
-    arr.forEach(c => {
+    const frag = document.createDocumentFragment();
+    const crownBadge = isAkashgoPage ? `<span class="akash-crown">👑</span>` : ``;
+    const safeDefaultLogo = escapeHtmlAttr(DEFAULT_LOGO);
+
+    for (let i = 0; i < arr.length; i++) {
+        const c = arr[i];
         const d = document.createElement("div");
         d.className = "channelItem" + (currentChannel && currentChannel.id === c.id ? " active" : "");
-        const crownBadge = isAkashgoPage ? `<span class="akash-crown">👑</span>` : ``;
-        const logoUrl = c.logo || DEFAULT_LOGO;
-        d.innerHTML = `${crownBadge}<div class="channel-logo-wrap"><img src="${logoUrl}" alt="${c.name}" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null; this.src='${DEFAULT_LOGO}';"></div><div class="channel-name-wrap"><span class="channel-name-tag" title="${c.name}">${c.name}</span></div>`;
+        const safeLogo = escapeHtmlAttr(c.logo || DEFAULT_LOGO);
+        const safeName = escapeHtmlAttr(c.name);
+        d.innerHTML = `${crownBadge}<div class="channel-logo-wrap"><img src="${safeLogo}" alt="${safeName}" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null; this.src='${safeDefaultLogo}';"></div><div class="channel-name-wrap"><span class="channel-name-tag" title="${safeName}">${safeName}</span></div>`;
         d.onclick = () => {
             if (!document.fullscreenElement) document.body.classList.remove('fullscreen-mode');
             playChannel(c);
         };
-        list.appendChild(d);
-    });
+        frag.appendChild(d);
+    }
+    list.appendChild(frag);
 
-    setTimeout(() => {
+    requestAnimationFrame(() => {
         const nameTags = list.querySelectorAll('.channel-name-tag');
-        nameTags.forEach(tag => {
-            const wrapEl = tag.closest('.channel-name-wrap') || tag.parentElement;
-            const wrapWidth = wrapEl ? wrapEl.offsetWidth : 70;
+        const overflows = [];
+        for (let i = 0; i < nameTags.length; i++) {
+            const tag = nameTags[i];
+            if ((tag.textContent || "").length <= 10) continue;
+            const wrapEl = tag.parentElement;
+            const wrapWidth = wrapEl ? wrapEl.clientWidth : 70;
             const tagWidth = tag.scrollWidth;
-            if (tagWidth > wrapWidth) {
-                tag.classList.add('is-overflow', 'scroll-active');
-                const scrollDistance = tagWidth - wrapWidth + 10;
-                tag.style.setProperty('--scroll-dist', `-${scrollDistance}px`);
-                const duration = Math.max(3.5, scrollDistance / 20);
-                tag.style.setProperty('--scroll-dur', `${duration}s`);
+            if (tagWidth > wrapWidth && wrapWidth > 0) {
+                overflows.push({ tag, scrollDistance: tagWidth - wrapWidth + 10 });
             }
-        });
-    }, 60);
+        }
+        for (let i = 0; i < overflows.length; i++) {
+            const item = overflows[i];
+            item.tag.classList.add('is-overflow', 'scroll-active');
+            item.tag.style.setProperty('--scroll-dist', `-${item.scrollDistance}px`);
+            item.tag.style.setProperty('--scroll-dur', `${Math.max(3.5, item.scrollDistance / 20)}s`);
+        }
+    });
 }
 
 function ensureVideoContainer() {
@@ -1056,7 +1070,7 @@ function playChannel(c, trackIndex = 0, forceVideoJs = false, proxyOverride = nu
             return kl === "cookie" || kl === "referer" || kl === "referrer" || kl === "origin" || kl === "host" || kl === "authorization";
         })
     );
-    const isCorsDomain = /tapmad|fancode|roar|tsports|akashgo|gpcdn|bingeakashgo|akashim|bioscopelive|bioscope|toffeelive\.com|getaj\.net|jagobd/i.test(directLower);
+    const isCorsDomain = /tapmad|fancode|roar|tsports|akashgo|gpcdn|bingeakashgo|akashim|bioscopelive|bioscope|toffeelive\.com|aynaott|aynascope|getaj\.net|jagobd/i.test(directLower);
     const isStrictProxyDomain = /tapmad|fancode|roar|tsports|akashgo|bingeakashgo|akashim|bioscopelive|bioscope|toffeelive\.com|getaj\.net|jagobd/i.test(directLower);
     const prefersProxy = isMixedHttp || hasForbiddenHeader || isCorsDomain;
     const shouldProxy = (proxyOverride !== null) ? proxyOverride : prefersProxy;
@@ -1471,7 +1485,7 @@ function playChannel(c, trackIndex = 0, forceVideoJs = false, proxyOverride = nu
 
     loadTimeout = setTimeout(() => {
         handlePlaybackFailure();
-    }, 11500);
+    }, 5500);
 
     if (isTsStream) {
         startMpegtsFallback();
@@ -1760,88 +1774,145 @@ function applySettings(s) {
     if (s.telegram_url) document.querySelectorAll('a[href*="t.me"]').forEach(a => a.href = s.telegram_url);
 }
 
+const AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+let autoRefreshTimer = null;
+
+function buildPlaylistSignature(listArr) {
+    if (!Array.isArray(listArr) || listArr.length === 0) return "0";
+    const head = listArr.slice(0, 10).map(c => `${c.id}|${c.stream || c.stream_url || ""}`).join(";");
+    const tail = listArr.slice(-5).map(c => `${c.id}|${c.stream || c.stream_url || ""}`).join(";");
+    return `${listArr.length}::${head}::${tail}`;
+}
+
+function normalizeJsonChannelList(rows) {
+    const out = [];
+    const usedIds = new Set();
+    for (const ch of rows) {
+        const stream = ch.stream || ch.stream_url;
+        if (!stream) continue;
+
+        const chTracks = (ch.tracks && ch.tracks.length) ? ch.tracks : [stream];
+        const chDetails = (ch.track_details && Array.isArray(ch.track_details) && ch.track_details.length === chTracks.length)
+            ? ch.track_details
+            : chTracks.map(t => ({ url: t, headers: ch.headers, user_agent: ch.user_agent, license_key: ch.license_key, license_type: ch.license_type }));
+
+        const dedupTracks = [];
+        const dedupSet = new Set();
+        const dedupDetails = [];
+        for (let i = 0; i < chTracks.length; i++) {
+            const t = chTracks[i];
+            if (t && !dedupSet.has(t)) {
+                dedupSet.add(t);
+                dedupTracks.push(t);
+                dedupDetails.push(chDetails[i] || { url: t });
+            }
+        }
+
+        const baseId = ch.id || slug(ch.name) || ("ch-" + (out.length + 1));
+        let finalId = baseId;
+        let dupCounter = 1;
+        while (usedIds.has(finalId)) {
+            finalId = `${baseId}-${dupCounter++}`;
+        }
+        usedIds.add(finalId);
+
+        out.push({
+            ...ch,
+            id: finalId,
+            cat: ch.cat || ch.category || "Others",
+            tracks: dedupTracks,
+            track_details: dedupDetails
+        });
+    }
+    enrichChannelBackupTracks(out);
+    return out;
+}
+
+function applySilentChannelUpdate(nextChannels) {
+    if (!Array.isArray(nextChannels) || nextChannels.length === 0) return;
+    if (buildPlaylistSignature(nextChannels) === buildPlaylistSignature(channels)) return;
+    if (currentChannel) {
+        const curName = (currentChannel.name || "").trim().toLowerCase();
+        const matched = nextChannels.find(x => x.id === currentChannel.id || (curName && (x.name || "").trim().toLowerCase() === curName));
+        if (matched) {
+            currentChannel = matched;
+        }
+    }
+    channels = nextChannels;
+    if (activeCat !== "All" && !channels.some(c => c.cat === activeCat)) {
+        activeCat = "All";
+    }
+    renderCategory();
+    const q = (searchInput && searchInput.value ? searchInput.value : "").toLowerCase().trim();
+    const base = activeCat === "All" ? channels : channels.filter(c => c.cat === activeCat);
+    renderList(q ? base.filter(c => c.name.toLowerCase().includes(q)) : base);
+}
+
+async function refreshPlaylistSilently() {
+    const pyType = isAkashgoPage ? "akashgo" : (isAynaPage ? "aynaott" : "biostartvworld");
+    const refreshPyUrl = `/api/py_playlist?type=${pyType}&format=m3u&refresh=1`;
+    const refreshM3uUrl = `${FALLBACK_M3U}?refresh=1`;
+    try {
+        let m3uTxt = await fetch(refreshPyUrl, { cache: "no-store" })
+            .then(r => r.ok ? r.text() : "")
+            .catch(() => "");
+        if (!m3uTxt || !m3uTxt.includes("#EXTINF")) {
+            m3uTxt = await fetch(refreshM3uUrl, { cache: "no-store" })
+                .then(r => r.ok ? r.text() : "")
+                .catch(() => "");
+        }
+        if (m3uTxt && m3uTxt.includes("#EXTINF")) {
+            const parsed = parseM3UList(m3uTxt);
+            if (parsed.length > 0) {
+                applySilentChannelUpdate(parsed);
+            }
+        }
+    } catch (e) {}
+}
+
+function scheduleAutoPlaylistRefresh() {
+    if (autoRefreshTimer) clearInterval(autoRefreshTimer);
+    autoRefreshTimer = setInterval(() => {
+        refreshPlaylistSilently();
+    }, AUTO_REFRESH_INTERVAL_MS);
+}
+
 async function boot() {
+    loadJwPlayerLib().catch(() => {});
     const settingsUrl = isAkashgoPage ? "/api/site-settings?type=akashgo" : (isAynaPage ? "/api/site-settings?type=ayna" : "/api/site-settings");
     const pyType = isAkashgoPage ? "akashgo" : (isAynaPage ? "aynaott" : "biostartvworld");
-    const pyJsonUrl = `/data/${pyType}.json`;
     const pyServerlessM3uUrl = `/api/py_playlist?type=${pyType}&format=m3u`;
     const channelsUrl = `/api/channels-list?type=${pyType}`;
     try {
-        const [settings, m3uTxt] = await Promise.all([
+        const [settings, primaryM3uTxt] = await Promise.all([
             fetch(settingsUrl).then(r => r.ok ? r.json() : null).catch(() => null),
-            fetch(FALLBACK_M3U, { cache: "no-store" }).then(r => r.ok ? r.text() : "").catch(() => "")
+            fetch(FALLBACK_M3U).then(r => r.ok ? r.text() : "").catch(() => "")
         ]);
         if (settings) applySettings(settings);
-        let activeM3u = (m3uTxt && m3uTxt.includes("#EXTINF")) ? m3uTxt : "";
+
+        let activeM3u = (primaryM3uTxt && primaryM3uTxt.includes("#EXTINF")) ? primaryM3uTxt : "";
         if (!activeM3u) {
-            activeM3u = await fetch(pyServerlessM3uUrl, { cache: "no-store" })
+            activeM3u = await fetch(pyServerlessM3uUrl)
                 .then(r => r.ok ? r.text() : "")
                 .catch(() => "");
         }
         if (activeM3u && activeM3u.includes("#EXTINF")) {
-            channels = [];
-            parseM3U(activeM3u);
-            if (channels.length > 0) {
+            const parsed = parseM3UList(activeM3u);
+            if (parsed.length > 0) {
+                channels = parsed;
                 afterLoad();
+                scheduleAutoPlaylistRefresh();
                 return;
             }
         }
 
-        let rows = await fetch(pyJsonUrl, { cache: "no-store" }).then(r => r.ok ? r.json() : []).catch(() => []);
-        if ((!Array.isArray(rows) || !rows.length) && (isAkashgoPage || isAynaPage)) {
-            rows = await fetch(channelsUrl).then(r => r.ok ? r.json() : []).catch(() => []);
-        }
-        if (!Array.isArray(rows) || !rows.length) {
-            rows = await fetch(channelsUrl).then(r => r.ok ? r.json() : []).catch(() => []);
-        }
-        if (rows && rows.length) {
-            const merged = [];
-            const seenMap = new Map();
-            for (const ch of rows) {
-                const stream = ch.stream || ch.stream_url;
-                if (!stream) continue;
-                const normName = (ch.name ? ch.name.trim().toLowerCase().replace(/\s+/g, ' ') : '') || (ch.id ? String(ch.id).toLowerCase() : '') || stream.toLowerCase();
-                if (!normName) continue;
-
-                const chTracks = (ch.tracks && ch.tracks.length) ? ch.tracks : [stream];
-                const chDetails = (ch.track_details && Array.isArray(ch.track_details) && ch.track_details.length === chTracks.length)
-                    ? ch.track_details
-                    : chTracks.map(t => ({ url: t, headers: ch.headers, user_agent: ch.user_agent, license_key: ch.license_key, license_type: ch.license_type }));
-
-                if (seenMap.has(normName)) {
-                    const existing = seenMap.get(normName);
-                    if (!existing.tracks) existing.tracks = [existing.stream];
-                    if (!existing.track_details) existing.track_details = existing.tracks.map(t => ({ url: t, headers: existing.headers, user_agent: existing.user_agent, license_key: existing.license_key, license_type: existing.license_type }));
-                    for (let i = 0; i < chTracks.length; i++) {
-                        const t = chTracks[i];
-                        if (t && !existing.tracks.includes(t)) {
-                            existing.tracks.push(t);
-                            existing.track_details.push(chDetails[i] || { url: t });
-                        }
-                    }
-                } else {
-                    const copy = { ...ch };
-                    const dedupTracks = [];
-                    const dedupDetails = [];
-                    for (let i = 0; i < chTracks.length; i++) {
-                        const t = chTracks[i];
-                        if (t && !dedupTracks.includes(t)) {
-                            dedupTracks.push(t);
-                            dedupDetails.push(chDetails[i] || { url: t });
-                        }
-                    }
-                    copy.tracks = dedupTracks;
-                    copy.track_details = dedupDetails;
-                    seenMap.set(normName, copy);
-                    merged.push(copy);
-                }
-            }
-            channels = merged;
-            afterLoad();
-            return;
+        const rows = await fetch(channelsUrl).then(r => r.ok ? r.json() : []).catch(() => []);
+        if (Array.isArray(rows) && rows.length > 0) {
+            channels = normalizeJsonChannelList(rows);
         }
     } catch (e) {}
     afterLoad();
+    scheduleAutoPlaylistRefresh();
 }
 
 boot();

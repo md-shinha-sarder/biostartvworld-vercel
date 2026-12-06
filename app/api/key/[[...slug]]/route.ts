@@ -213,44 +213,68 @@ async function handleProxyRequest(
   }
 
   const isGetOrHead = request.method === "GET" || request.method === "HEAD";
-  const upstreamHeaders: Record<string, string> = {
+  const cleanRealPathInitial = realUrl.toLowerCase().split("?")[0];
+  const isSegmentExt =
+    /\.(ts|m4s|m4v|m4a|mp4|aac|key)(\?|$)/i.test(cleanRealPathInitial) ||
+    cleanRealPathInitial.endsWith("/mpegts") ||
+    cleanRealPathInitial.includes("/stream/channelid/");
+  const timeoutMs = isSegmentExt ? 12000 : 6000;
+
+  const baseHeaders: Record<string, string> = {
     "User-Agent": userAgent,
     Accept: "*/*",
   };
 
-  try {
-    const origin = new URL(realUrl).origin;
-    upstreamHeaders["Origin"] = origin;
-    upstreamHeaders["Referer"] = origin + "/";
-  } catch {}
+  const rangeHeader = request.headers.get("range");
+  if (rangeHeader) {
+    baseHeaders["Range"] = rangeHeader;
+  }
+
+  let hasExplicitReferer = false;
+  let hasExplicitOrigin = false;
 
   const lowerReal = realUrl.toLowerCase();
   if (lowerReal.includes("tapmad")) {
-    upstreamHeaders["Referer"] = "https://www.tapmad.com/";
-    upstreamHeaders["Origin"] = "https://www.tapmad.com";
+    baseHeaders["Referer"] = "https://www.tapmad.com/";
+    baseHeaders["Origin"] = "https://www.tapmad.com";
   } else if (lowerReal.includes("fancode")) {
-    upstreamHeaders["Referer"] = "https://fancode.com/";
-    upstreamHeaders["Origin"] = "https://fancode.com";
+    baseHeaders["Referer"] = "https://fancode.com/";
+    baseHeaders["Origin"] = "https://fancode.com";
   } else if (lowerReal.includes("roar") || lowerReal.includes("tsports")) {
-    upstreamHeaders["Referer"] = "https://www.tsports.com/";
-    upstreamHeaders["Origin"] = "https://www.tsports.com";
+    baseHeaders["Referer"] = "https://www.tsports.com/";
+    baseHeaders["Origin"] = "https://www.tsports.com";
   } else if (lowerReal.includes("akashgo") || lowerReal.includes("gpcdn") || lowerReal.includes("bingeakashgo")) {
-    upstreamHeaders["Referer"] = "https://akashgo.com/";
-    upstreamHeaders["Origin"] = "https://akashgo.com";
+    baseHeaders["Referer"] = "https://akashgo.com/";
+    baseHeaders["Origin"] = "https://akashgo.com";
+  } else if (lowerReal.includes("akashim") || lowerReal.includes("akashdth")) {
+    baseHeaders["User-Agent"] = decrypted.userAgent || "VLC/3.0.16 LibVLC/3.0.16";
+    baseHeaders["Referer"] = "https://akashim.akashdth.com/";
+    baseHeaders["Origin"] = "https://akashim.akashdth.com";
   } else if (lowerReal.includes("toffeelive.com") || lowerReal.includes("toffee")) {
-    upstreamHeaders["User-Agent"] = decrypted.userAgent || "okhttp/4.11.0";
-    upstreamHeaders["Referer"] = "https://toffeelive.com/";
-    upstreamHeaders["Origin"] = "https://toffeelive.com";
+    baseHeaders["User-Agent"] = decrypted.userAgent || "okhttp/4.11.0";
+    baseHeaders["Referer"] = "https://toffeelive.com/";
+    baseHeaders["Origin"] = "https://toffeelive.com";
+  } else if (lowerReal.includes("bioscope")) {
+    baseHeaders["Referer"] = "https://www.bioscopelive.com/";
+    baseHeaders["Origin"] = "https://www.bioscopelive.com";
   } else if (lowerReal.includes("aynaott") || lowerReal.includes("aynascope")) {
-    upstreamHeaders["Referer"] = "https://web.aynaott.com/";
-    upstreamHeaders["Origin"] = "https://web.aynaott.com";
+    baseHeaders["Referer"] = "https://web.aynaott.com/";
+    baseHeaders["Origin"] = "https://web.aynaott.com";
+  } else {
+    try {
+      const origin = new URL(realUrl).origin;
+      baseHeaders["Origin"] = origin;
+      baseHeaders["Referer"] = origin + "/";
+    } catch {}
   }
 
   for (const [k, v] of Object.entries(customHeaders)) {
     if (v !== undefined && v !== null) {
       const fk = formatHeaderKey(k);
       if (isGetOrHead && fk.toLowerCase() === "content-type") continue;
-      upstreamHeaders[fk] = v;
+      if (fk === "Referer") hasExplicitReferer = true;
+      if (fk === "Origin") hasExplicitOrigin = true;
+      baseHeaders[fk] = v;
     }
   }
 
@@ -259,29 +283,64 @@ async function handleProxyRequest(
       ? await request.arrayBuffer()
       : undefined;
 
-  try {
-    const cleanRealPath = realUrl.toLowerCase().split("?")[0];
-    const isSegmentExt = /\.(ts|m4s|m4v|m4a|mp4|aac|key)(\?|$)/i.test(cleanRealPath);
-    const timeoutMs = isSegmentExt ? 15000 : 7000;
-
-    let upstreamRes = await fetch(realUrl, {
-      method: request.method,
-      headers: upstreamHeaders,
-      body: reqBody,
-      cache: "no-store",
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-
-    if (!isSegmentExt && isGetOrHead && (upstreamRes.status === 401 || upstreamRes.status === 403)) {
-      const vlcRes = await fetch(realUrl, {
+  const fetchWithRedirects = async (targetUrl: string, hdrs: Record<string, string>) => {
+    let curr = targetUrl;
+    const cookies: string[] = [];
+    for (let hop = 0; hop < 4; hop++) {
+      const stepHeaders = { ...hdrs };
+      if (cookies.length > 0) {
+        stepHeaders["Cookie"] = stepHeaders["Cookie"]
+          ? `${stepHeaders["Cookie"]}; ${cookies.join("; ")}`
+          : cookies.join("; ");
+      }
+      const res = await fetch(curr, {
         method: request.method,
-        headers: { ...upstreamHeaders, "User-Agent": "VLC/3.0.16 LibVLC/3.0.16" },
+        headers: stepHeaders,
+        body: reqBody,
+        redirect: "manual",
         cache: "no-store",
         signal: AbortSignal.timeout(timeoutMs),
-      }).catch(() => null);
-      if (vlcRes && vlcRes.ok) {
-        upstreamRes = vlcRes;
-        userAgent = "VLC/3.0.16 LibVLC/3.0.16";
+      });
+      const setCookie = res.headers.get("set-cookie");
+      if (setCookie) {
+        cookies.push(...setCookie.split(",").map((c) => c.split(";")[0].trim()).filter(Boolean));
+      }
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        if (!loc) return { res, finalUrl: curr };
+        curr = new URL(loc, curr).toString();
+        continue;
+      }
+      return { res, finalUrl: res.url || curr };
+    }
+    throw new Error("Too many redirects");
+  };
+
+  try {
+    let upstreamHeaders = { ...baseHeaders };
+    let { res: upstreamRes, finalUrl: fetchedUrl } = await fetchWithRedirects(realUrl, upstreamHeaders);
+
+    if (!isSegmentExt && isGetOrHead && (upstreamRes.status === 401 || upstreamRes.status === 403)) {
+      const retryAttempts: Array<Record<string, string>> = [];
+      if (!(upstreamHeaders["User-Agent"] || "").includes("VLC")) {
+        retryAttempts.push({ ...upstreamHeaders, "User-Agent": "VLC/3.0.16 LibVLC/3.0.16" });
+      }
+      if (!hasExplicitReferer && !hasExplicitOrigin) {
+        const stripped = { ...upstreamHeaders };
+        delete stripped["Referer"];
+        delete stripped["Origin"];
+        retryAttempts.push(stripped);
+        retryAttempts.push({ ...stripped, "User-Agent": "VLC/3.0.16 LibVLC/3.0.16" });
+      }
+      for (const retryHdrs of retryAttempts) {
+        const attempt = await fetchWithRedirects(realUrl, retryHdrs).catch(() => null);
+        if (attempt && (attempt.res.ok || attempt.res.status === 206)) {
+          upstreamRes = attempt.res;
+          fetchedUrl = attempt.finalUrl;
+          upstreamHeaders = retryHdrs;
+          userAgent = retryHdrs["User-Agent"] || userAgent;
+          break;
+        }
       }
     }
 
@@ -296,21 +355,37 @@ async function handleProxyRequest(
     }
 
     const contentType = (upstreamRes.headers.get("content-type") || "").toLowerCase();
+    const isBinaryMediaCt =
+      contentType.startsWith("video/") ||
+      contentType.startsWith("audio/") ||
+      contentType.includes("mp2t") ||
+      contentType.includes("octet-stream");
+    const cleanFinalPath = fetchedUrl.toLowerCase().split("?")[0];
+    const reqSlugExt = searchParams.get("ext") || "";
+    const reqPathLower = request.nextUrl.pathname.toLowerCase();
+
     const isM3u8 =
       isGetOrHead &&
       !isSegmentExt &&
+      !isBinaryMediaCt &&
       (contentType.includes("mpegurl") ||
         contentType.includes("m3u8") ||
-        cleanRealPath.endsWith(".m3u8") ||
-        cleanRealPath.endsWith(".m3u") ||
-        searchParams.get("ext") === ".m3u8");
+        cleanRealPathInitial.endsWith(".m3u8") ||
+        cleanRealPathInitial.endsWith(".m3u") ||
+        cleanFinalPath.endsWith(".m3u8") ||
+        cleanFinalPath.endsWith(".m3u") ||
+        reqSlugExt === ".m3u8" ||
+        reqPathLower.endsWith(".m3u8"));
     const isMpd =
       isGetOrHead &&
       !isSegmentExt &&
+      !isBinaryMediaCt &&
       (contentType.includes("dash+xml") ||
         contentType.includes("dash") ||
-        cleanRealPath.endsWith(".mpd") ||
-        searchParams.get("ext") === ".mpd");
+        cleanRealPathInitial.endsWith(".mpd") ||
+        cleanFinalPath.endsWith(".mpd") ||
+        reqSlugExt === ".mpd" ||
+        reqPathLower.endsWith(".mpd"));
 
     if (isM3u8) {
       if (request.method === "HEAD") {
@@ -326,7 +401,7 @@ async function handleProxyRequest(
       }
 
       let m3u8Text = await upstreamRes.text();
-      let finalUrl = upstreamRes.url || realUrl;
+      let finalUrl = fetchedUrl || realUrl;
 
       if (!m3u8Text.includes("#EXTM3U") || m3u8Text.trim().startsWith("<!DOCTYPE") || m3u8Text.trim().startsWith("<html")) {
         let resolvedRealUrl = "";
@@ -342,12 +417,12 @@ async function handleProxyRequest(
 
         if (resolvedRealUrl && resolvedRealUrl !== realUrl) {
           try {
-            const nextRes = await fetch(resolvedRealUrl, { headers: upstreamHeaders, redirect: "follow" });
-            if (nextRes.ok) {
-              const nextText = await nextRes.text();
+            const nextAttempt = await fetchWithRedirects(resolvedRealUrl, upstreamHeaders);
+            if (nextAttempt.res.ok) {
+              const nextText = await nextAttempt.res.text();
               if (nextText.includes("#EXTM3U")) {
                 m3u8Text = nextText;
-                finalUrl = nextRes.url || resolvedRealUrl;
+                finalUrl = nextAttempt.finalUrl || resolvedRealUrl;
               }
             }
           } catch {}
@@ -363,13 +438,32 @@ async function handleProxyRequest(
           },
         });
       }
+      const finalUrlObj = new URL(finalUrl);
       const baseUrl = finalUrl.substring(0, finalUrl.lastIndexOf("/") + 1);
-      const finalOrigin = new URL(finalUrl).origin;
+      const finalOrigin = finalUrlObj.origin;
       const proxyBase = "/api/key/";
       const metaSuffix =
-        decrypted.userAgent || Object.keys(customHeaders).length > 0
-          ? `|||${decrypted.userAgent || ""}|||${JSON.stringify(customHeaders || {})}`
+        userAgent || Object.keys(customHeaders).length > 0
+          ? `|||${userAgent || ""}|||${JSON.stringify(customHeaders || {})}`
           : "";
+
+      const resolveAbs = (p: string) => {
+        const s = p.trim();
+        if (s.startsWith("http://") || s.startsWith("https://")) return s;
+        if (s.startsWith("//")) return finalUrlObj.protocol + s;
+        if (s.startsWith("/")) return finalOrigin + s;
+        return baseUrl + s;
+      };
+
+      const filenameFor = (abs: string, fallbackExt: string) => {
+        let filename = "seg" + fallbackExt;
+        try {
+          const pathname = new URL(abs.split("?")[0]).pathname;
+          const fn = pathname.substring(pathname.lastIndexOf("/") + 1);
+          if (fn) filename = fn;
+        } catch {}
+        return filename;
+      };
 
       const rewritten = m3u8Text
         .split("\n")
@@ -379,20 +473,15 @@ async function handleProxyRequest(
 
           if (trimmed.startsWith("#")) {
             return trimmed.replace(/URI=["']([^"']+)["']/g, (_match, p1) => {
-              const abs = p1.startsWith("http")
-                ? p1
-                : p1.startsWith("/")
-                ? finalOrigin + p1
-                : baseUrl + p1;
-              return `URI="${proxyBase}${encodeB64(abs + metaSuffix)}"`;
+              const abs = resolveAbs(p1);
+              const lowerAbs = abs.toLowerCase();
+              const origExt = lowerAbs.includes(".m3u8") ? ".m3u8" : (lowerAbs.includes(".key") ? ".key" : (lowerAbs.includes(".mp4") ? ".mp4" : ".ts"));
+              return `URI="${proxyBase}${encodeB64(abs + metaSuffix)}/${filenameFor(abs, origExt)}"`;
             });
           } else {
-            const abs = trimmed.startsWith("http")
-              ? trimmed
-              : trimmed.startsWith("/")
-              ? finalOrigin + trimmed
-              : baseUrl + trimmed;
-            return `${proxyBase}${encodeB64(abs + metaSuffix)}`;
+            const abs = resolveAbs(trimmed);
+            const origExt = abs.toLowerCase().includes(".m3u8") ? ".m3u8" : ".ts";
+            return `${proxyBase}${encodeB64(abs + metaSuffix)}/${filenameFor(abs, origExt)}`;
           }
         })
         .join("\n");

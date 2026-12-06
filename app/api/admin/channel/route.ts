@@ -13,17 +13,13 @@ export async function POST(request: NextRequest) {
     if (!id) return NextResponse.json({ error: "Missing channel id" }, { status: 400 });
 
     const pType = portalType === "ayna" ? "aynaott" : portalType || "biostartvworld";
-    const jsonPath = path.join(process.cwd(), "public", "data", `${pType}.json`);
     const tmpJsonPath = path.join(os.tmpdir(), "biostartvworld", `${pType}.json`);
 
     let chList: any[] = [];
-    for (const p of [tmpJsonPath, jsonPath]) {
-      if (fs.existsSync(p)) {
-        try {
-          chList = JSON.parse(fs.readFileSync(p, "utf-8"));
-          break;
-        } catch {}
-      }
+    if (fs.existsSync(tmpJsonPath)) {
+      try {
+        chList = JSON.parse(fs.readFileSync(tmpJsonPath, "utf-8"));
+      } catch {}
     }
 
     const idx = chList.findIndex((c) => c.id === id);
@@ -39,13 +35,8 @@ export async function POST(request: NextRequest) {
         chList[idx].stream_url = stream;
         chList[idx].tracks = [stream, ...(chList[idx].tracks || []).filter((t: string) => t !== stream)];
       }
-      try {
-        fs.mkdirSync(path.dirname(jsonPath), { recursive: true });
-        fs.writeFileSync(jsonPath, JSON.stringify(chList, null, 2), "utf-8");
-      } catch {
-        fs.mkdirSync(path.dirname(tmpJsonPath), { recursive: true });
-        fs.writeFileSync(tmpJsonPath, JSON.stringify(chList, null, 2), "utf-8");
-      }
+      fs.mkdirSync(path.dirname(tmpJsonPath), { recursive: true });
+      fs.writeFileSync(tmpJsonPath, JSON.stringify(chList, null, 2), "utf-8");
       return NextResponse.json({ success: true, channel: chList[idx] });
     }
     return NextResponse.json({ error: "Channel not found" }, { status: 404 });

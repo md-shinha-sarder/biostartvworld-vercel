@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
-    "generate-playlists": "python3 scripts/generate_playlists.py",
-    "build": "(python3 scripts/generate_playlists.py || true) && NODE_ENV=production next build",
+    "generate-playlists": "python3 scripts/generate_playlists.py --sync-only",
+    "build": "(python3 scripts/generate_playlists.py --sync-only || true) && NODE_ENV=production next build",
     "lint": "echo 'No lint step required'",
     "start": "node server.js"
   },
